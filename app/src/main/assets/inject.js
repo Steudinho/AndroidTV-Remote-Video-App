@@ -280,11 +280,11 @@
       .sort(function (a, b) { return layoutArea(b) - layoutArea(a); })[0];
   }
 
-  /** Das Videoelement, auch wenn es noch leer ist, sonst der Kasten des Players. */
+  /** Das Videoelement, auch wenn es noch leer ist, sonst ein eingebetteter Player oder dessen Kasten. */
   function playerBox() {
     var videos = all('video');
     // Ein kurzer Clip ist meist Werbung. Das eigentliche Video ist dann oft noch leer.
-    return largest(videos.filter(function (v) { return !(v.duration > 0 && v.duration < 60); })) || largest(videos) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
+    return largest(videos.filter(function (v) { return !(v.duration > 0 && v.duration < 60); })) || largest(videos) || largest(all('iframe')) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
   }
 
   /** Liegt eine Abfrage (Alter, Cookies, Anmeldung) über der Seite? Bestätigen muss sie der Nutzer selbst. */
@@ -313,15 +313,8 @@
     if (!home.contains(hit) && !(hit.shadowRoot && hit.shadowRoot.contains(box))) return false;
     var link = hit.closest('a[href]');
     if (link && !/^(#|javascript:)/i.test(link.getAttribute('href'))) return false;
-    if (window === window.top) {
-      var vv = window.visualViewport;
-      send({ type: 'tap', x: (x - vv.offsetLeft) / vv.width, y: (y - vv.offsetTop) / vv.height });
-    } else {
-      ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (type) {
-        var C = type.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
-        hit.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window }));
-      });
-    }
+    var vv = window.visualViewport;
+    send({ type: 'tap', x: (x - vv.offsetLeft) / vv.width, y: (y - vv.offsetTop) / vv.height });
     return true;
   }
 
@@ -333,6 +326,9 @@
         (v.error ? ' Fehler:' + v.error.code : '');
     });
     var box = playerBox();
+    all('iframe').forEach(function (f) {
+      if (layoutArea(f) > 0.05) lines.push('eingebettet: ' + (f.src || f.dataset.src || 'leer').replace(/^(\w+:\/\/[^\/?#]+).*/, '$1'));
+    });
     if (!lines.length) lines.push('kein Video, Player: ' + (box ? box.tagName + ' ' + (box.id || String(box.className).slice(0, 40)) : 'keiner'));
     send({ type: 'diag', text: location.host + '\n  ' + lines.slice(0, 6).join('\n  ') + (window === window.top ? '\n  Abfrage: ' + (gate() ? 'ja' : 'nein') : '') });
   }
@@ -340,7 +336,9 @@
   function clickPlay(c) {
     if (gate()) return;
     // Erster Versuch: Mitte des Players antippen. Zweiter Versuch: bekannte Startknöpfe.
-    if (!(c && c.buttons) && tapPlayer()) return;
+    // Ein Antippen von oben erreicht auch eingebettete Player, deshalb halten sich die Frames dort zurück.
+    if (!(c && c.buttons) && (window !== window.top || tapPlayer())) return;
+    if (all('video').some(function (v) { return !v.paused && v.readyState > 0 && layoutArea(v) > 0.05; })) return;
     var selectors = ['.vjs-big-play-button', '.jw-icon-display', '.plyr__control--overlaid', '.fp-play', '.mejs__overlay-button',
       '.ytp-large-play-button', 'button[class*="play" i]', '[role="button"][class*="play" i]', 'div[class*="play-button" i]',
       'div[class*="playbutton" i]', 'button[aria-label*="play" i]', 'button[aria-label*="abspielen" i]',
@@ -427,6 +425,8 @@
     var videos = all('video').map(describe).filter(Boolean);
     if (videos.length || hadVideos) send({ type: 'videos', videos: videos });
     hadVideos = videos.length > 0;
+    // Eingebettete Player weiter unten laden sonst erst beim Scrollen.
+    all('iframe[loading="lazy"]').forEach(function (f) { f.loading = 'eager'; });
     var g = gate();
     if (g !== lastGate) { lastGate = g; send({ type: 'gate', on: g }); }
   }

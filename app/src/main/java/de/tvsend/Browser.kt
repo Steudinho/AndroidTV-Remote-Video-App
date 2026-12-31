@@ -18,6 +18,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -54,7 +56,10 @@ class Browser(
     private var selectedFrame: String? = null
     private val diag = mutableListOf<String>()
     private val blocked = LinkedHashSet<String>()
-    private var adBlock = true
+    var adBlock = true
+        private set
+    var desktop = false
+        private set
     private var settled = false
     private var allowOnce: String? = null
     private var customView: View? = null
@@ -69,7 +74,9 @@ class Browser(
     val inFullscreen get() = customView != null
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun load(url: String, useAdBlock: Boolean) {
+    fun load(address: String, useAdBlock: Boolean, useDesktop: Boolean) {
+        val url = if (useDesktop) Sites.desktopUrl(address) else address
+        desktop = useDesktop
         destroy()
         adBlock = useAdBlock
         settled = false
@@ -93,6 +100,11 @@ class Browser(
             allowFileAccess = false
             allowContentAccess = false
             userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+            if (useDesktop) userAgentString = userAgentString.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile ", " ")
+        }
+        if (useDesktop && WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
+            val m = UserAgentMetadata.Builder(WebSettingsCompat.getUserAgentMetadata(web.settings)).setMobile(false).setPlatform("Linux").setModel("")
+            WebSettingsCompat.setUserAgentMetadata(web.settings, m.build())
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = client
@@ -134,6 +146,8 @@ class Browser(
         frames.values.forEach { it.proxy.postMessage(c) }
     }
 
+    fun hasBlocked() = synchronized(blocked) { blocked.isNotEmpty() }
+
     /** Technischer Zustand der Seite für die Fehlersuche. Enthält nur Servernamen, keine Adressen. */
     fun diagnose(done: (String) -> Unit) {
         diag.clear()
@@ -141,7 +155,7 @@ class Browser(
         container.postDelayed({
             val version = WebViewCompat.getCurrentWebViewPackage(activity)?.versionName ?: "?"
             val stopped = synchronized(blocked) { blocked.toList() }.takeLast(12)
-            done((listOf("App ${BuildConfig.VERSION_NAME}, WebView $version, ${if (finished) "geladen" else "lädt noch"}, Frames: ${frames.size}") + diag +
+            done((listOf("App ${BuildConfig.VERSION_NAME}, WebView $version, ${if (finished) "geladen" else "lädt noch"}, Frames: ${frames.size}, ${if (desktop) "Computer" else "Mobil"}-Version, Blocker ${if (adBlock) "an" else "aus"}") + diag +
                 "Blockiert: ${stopped.joinToString(", ").ifEmpty { "nichts" }}").joinToString("\n"))
         }, 1500)
     }

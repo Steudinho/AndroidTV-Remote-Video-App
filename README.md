@@ -42,6 +42,8 @@ Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die F
 Läuft das falsche Video, drücke **▼** und wähle ein anderes. Die App merkt sich den Player für diese Webseite. In der Liste kannst du auch den Werbeblocker für die Seite ausschalten.
 
 ## Wenn kein Video gefunden wird
+Die App versucht es dann von selbst noch einmal ohne Werbeblocker und danach mit der Computer-Version der Seite. Was klappt, merkt sie sich für diese Seite. In der Liste (**▼** beim Video, **OK lange** auf der Webseite) kannst du beides auch selbst umschalten.
+
 Liegt eine Abfrage über der Seite (Alter, Cookies), bestätige sie einmal mit dem Zeiger. Hilft das nicht, drücke **OK lange** und öffne **Technische Details**. Die Angaben dort zeigen, woran es liegt.
 
 ## Updates

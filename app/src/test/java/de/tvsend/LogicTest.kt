@@ -64,6 +64,11 @@ class LogicTest {
         assertNull(ProviderApps.forUrl("https://example.org/netflix.com"))
     }
 
+    @Test fun youtubeUsesDesktopSite() {
+        assertEquals("https://www.youtube.com/watch?v=1", Sites.desktopUrl("https://m.youtube.com/watch?v=1"))
+        assertEquals("https://m.example.org/a", Sites.desktopUrl("https://m.example.org/a"))
+    }
+
     @Test fun youtubeLinks() {
         assertEquals("https://www.youtube.com/watch?v=abcdefghi_1&t=75s", ProviderApps.youtubeLink("https://m.youtube.com/watch?app=x&v=abcdefghi_1", 75.4))
         assertEquals("https://www.youtube.com/watch?v=abcdefghi_1", ProviderApps.youtubeLink("https://youtu.be/abcdefghi_1?si=1", 0.0))

@@ -55,6 +55,7 @@ class MainActivity : Activity(), Browser.Listener {
     private var awaitingGate = false
     private var stuckSince = 0L
     private val spent = HashSet<String>()
+    private var attempt = 0
     private var endedSince = 0L
     /** Von Hand gewählt: dann bleibt es dabei, auch wenn es kurz ist. */
     private var chosenByUser = false
@@ -135,7 +136,8 @@ class MainActivity : Activity(), Browser.Listener {
         awaitingGate = false
         spent.clear()
         resetSearch()
-        browser.load(r.url, store.adBlock(site))
+        attempt = 0
+        browser.load(r.url, store.adBlock(site), store.desktop(site))
     }
 
     private fun openInProviderApp(url: String): Boolean {
@@ -194,7 +196,8 @@ class MainActivity : Activity(), Browser.Listener {
             if (candidate?.let { it.frame == winner.frame && it.id == winner.id } == true) return play(winner)
         }
         candidate = winner
-        if (winner == null && gate && browser.finished && elapsed > 4000) {
+        val asking = gate || hostOf(browser.webView?.url).startsWith("consent.")
+        if (winner == null && asking && browser.finished && elapsed > 4000) {
             showPage("Die Seite fragt zuerst etwas, zum Beispiel Alter oder Cookies. Bestätige es mit dem Zeiger, danach sucht die App weiter.", pickUp = true)
             awaitingGate = true
             return
@@ -205,8 +208,9 @@ class MainActivity : Activity(), Browser.Listener {
             browser.clickPlay(buttons = clicks == 2)
         }
         // Langsame Fernseher und schwere Seiten: Die Frist läuft erst, wenn die Seite geladen ist.
-        if (elapsed < 60_000 && (!browser.finished || System.currentTimeMillis() - finishedAt < 15_000)) return
+        if (elapsed < 60_000 && (!browser.finished || System.currentTimeMillis() - finishedAt < 13_000)) return
         val last = Ranker.clearWinner(ranked, lastChance = true)
+        if (last == null && ranked.isEmpty() && spent.isEmpty() && tryAnotherWay()) return
         when {
             last != null -> play(last)
             ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
@@ -215,10 +219,36 @@ class MainActivity : Activity(), Browser.Listener {
         }
     }
 
+    /** Nichts gefunden: erst ohne Werbeblocker, dann als Computer- statt Mobilversion (oder umgekehrt). */
+    private fun tryAnotherWay(): Boolean {
+        val url = request?.url ?: return false
+        if (attempt == 0 && browser.adBlock && browser.hasBlocked()) {
+            attempt = 1
+            v<TextView>(R.id.loadingText).text = "Zweiter Versuch ohne Werbeblocker"
+            resetSearch()
+            browser.load(url, false, browser.desktop)
+            return true
+        }
+        if (attempt < 2) {
+            attempt = 2
+            val desktop = !browser.desktop
+            v<TextView>(R.id.loadingText).text = "Letzter Versuch mit der ${if (desktop) "Computer" else "Mobil"}-Version"
+            resetSearch()
+            browser.load(url, store.adBlock(site), desktop)
+            return true
+        }
+        return false
+    }
+
     private fun play(video: Video, byUser: Boolean = false) {
         chosenByUser = byUser
         val hint = request?.takeIf { it.position > 0 }
         current = video
+        if (attempt > 0 && !video.isShort) {
+            // Dieser Weg hat funktioniert. Beim nächsten Mal gleich so laden.
+            store.setAdBlock(site, browser.adBlock)
+            store.setDesktop(site, browser.desktop)
+        }
         browser.settle()
         browser.select(video, hint)
         levels = emptyList()
@@ -399,6 +429,11 @@ class MainActivity : Activity(), Browser.Listener {
         row(rows, if (on) "Werbeblocker hier ausschalten" else "Werbeblocker hier einschalten", "lädt die Seite neu") {
             store.setAdBlock(site, !on)
             open(PlayRequest(browser.webView?.url ?: request?.url ?: return@row))
+        }
+        val desktop = browser.desktop
+        row(rows, if (desktop) "Mobile Version laden" else "Computer-Version laden", "lädt die Seite neu") {
+            store.setDesktop(site, !desktop)
+            open(request ?: return@row)
         }
         row(rows, "Technische Details", "hilft bei der Fehlersuche") {
             browser.diagnose { text ->

@@ -39,6 +39,8 @@ pages['/gate'] = html(`${synth}<div class="mgp_wrap" style="position:relative;wi
 <div id=age style="position:fixed;inset:0;background:#000d;z-index:99"><button id=yes style="position:absolute;left:40%;top:45%;width:20%;height:10%">Ich bin 18</button></div>
 <script>yes.onclick=()=>{window.confirmed=1;age.remove()};document.querySelector('.mgp_big').onpointerup=e=>{if(e.isTrusted||window.synthOk)make(v,600).then(()=>v.play())}</script>`);
 pages['/ad'] = html(`${synth}<video id=ad width=640 height=360 autoplay></video><video id=v width=600 height=340></video><script>make(ad,30);v.onpointerup=v.onclick=()=>make(v,600)</script>`);
+pages['/embed'] = html(`<div style="height:6000px">Text</div><iframe loading=lazy allow=autoplay src="http://localhost:PORT/tapme" width=640 height=360 style="border:0"></iframe>`);
+pages['/tapme'] = html(`${synth}<div id=b style="width:640px;height:360px;background:#333">▶</div><script>b.onclick=e=>{if(!e.isTrusted)return;const v=document.createElement('video');v.width=640;v.height=360;b.replaceWith(v);make(v,600).then(()=>v.play())}</script>`);
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -171,6 +173,20 @@ const tests = {
     const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{TVS}}', '[["TV","http://tv:8099","k"]]');
     const out = await t.page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), js);
     assert.equal(Math.round(JSON.parse(new URL(out).searchParams.get('d')).l), 600);
+    await t.ctx.close();
+  },
+  async 'Eingebetteter Player weit unten wird geladen und echt angetippt'(b, base) {
+    const t = await open(b, base + '/embed');
+    const idOf = (part) => Object.keys(t.frames).filter((id) => t.frames[id].url().endsWith(part)).pop();
+    for (let i = 0; i < 50 && !idOf('/tapme'); i++) await sleep(100);
+    assert(idOf('/tapme'), 'eingebetteter Player nicht geladen');
+    await sleep(500);
+    for (const id of [idOf('/embed'), idOf('/tapme')]) await t.cmd(id, { cmd: 'clickPlay' });
+    await sleep(300);
+    const taps = t.log.filter((m) => m.type === 'tap');
+    assert.equal(taps.length, 1);
+    await t.page.mouse.click(taps[0].x * 960, taps[0].y * 540);
+    assert.equal((await t.video(590)).playing, true);
     await t.ctx.close();
   },
   async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {

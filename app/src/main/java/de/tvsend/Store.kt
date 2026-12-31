@@ -16,6 +16,9 @@ class Store(context: Context) {
     fun player(site: String): String? = prefs.getString("player:$site", null)
     fun rememberPlayer(site: String, signature: String) = prefs.edit().putString("player:$site", signature).apply()
 
+    fun desktop(site: String) = prefs.getBoolean("desktop:$site", site == "youtube.com" || site == "youtu.be")
+    fun setDesktop(site: String, on: Boolean) = prefs.edit().putBoolean("desktop:$site", on).apply()
+
     fun adBlock(site: String) = prefs.getBoolean("adblock:$site", true)
     fun setAdBlock(site: String, on: Boolean) = prefs.edit().putBoolean("adblock:$site", on).apply()
 }

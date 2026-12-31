@@ -12,5 +12,10 @@ object Sites {
         return parts.takeLast(keep).joinToString(".")
     }
 
+    fun isYouTube(url: String) = siteOf(hostOf(url)) in setOf("youtube.com", "youtu.be")
+
+    /** Die mobile YouTube-Seite bietet auf Fernsehern nur kleine Auflösungen an. */
+    fun desktopUrl(url: String) = if (isYouTube(url)) url.replaceFirst(Regex("^https?://m\\.youtube\\.com"), "https://www.youtube.com") else url
+
     fun sameSite(a: String, b: String) = siteOf(a) == siteOf(b)
 }
