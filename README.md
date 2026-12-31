@@ -9,7 +9,7 @@ Spielt Videos von Webseiten, die du auf dem iPhone in Safari schaust, im Vollbil
 
 ## 2. iPhone einrichten (einmalig)
 1. Öffne die App auf dem Fernseher.
-2. Scanne den QR-Code mit der iPhone-Kamera. Beide Geräte müssen im selben WLAN sein.
+2. Gehe auf **Einstellungen → iPhone verbinden** und scanne den QR-Code mit der iPhone-Kamera. Beide Geräte müssen im selben WLAN sein.
 3. Folge den Schritten auf der Seite, die sich öffnet. Dort legst du den Kurzbefehl „An TV senden“ an.
 
 Gib dem Fernseher im Router möglichst eine feste IP-Adresse. Ändert sie sich, musst du den Kurzbefehl neu einrichten.
@@ -38,8 +38,12 @@ Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die F
 
 Läuft das falsche Video, drücke **▼** und wähle ein anderes. Die App merkt sich den Player für diese Webseite. In der Liste kannst du auch den Werbeblocker für die Seite ausschalten.
 
+## Andere Wege: AirPlay und Google Cast
+- **AirPlay:** Die App öffnet dafür den Empfänger **AirScreen** oder sucht ihn im Play Store. Damit geht auch die Bildschirmsynchronisierung.
+- **Google Cast** ist in den meisten Fernsehern mit Android TV schon eingebaut. Es funktioniert aus Apps mit Cast-Symbol, nicht aus Safari.
+
 ## Updates
-Die App sucht beim Start nach einer neuen Version. Gibt es eine, steht auf der Startseite ein Knopf zum Installieren.
+Die App sucht beim Start nach einer neuen Version. Gibt es eine, steht das auf der Startseite. Installieren kannst du sie unter **Einstellungen → Updates**.
 
 ## Was nicht geht
 - Kopiergeschützte Videos von Anbietern, die weder eine App für deinen Fernseher haben noch die Wiedergabe im Browser erlauben.

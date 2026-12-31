@@ -8,6 +8,11 @@ class Store(context: Context) {
     val token: String = prefs.getString("token", null)
         ?: Pairing.newToken().also { prefs.edit().putString("token", it).apply() }
 
+    /** Es kam schon einmal ein Video vom iPhone an. */
+    var used: Boolean
+        get() = prefs.getBoolean("used", false)
+        set(on) = prefs.edit().putBoolean("used", on).apply()
+
     fun player(site: String): String? = prefs.getString("player:$site", null)
     fun rememberPlayer(site: String, signature: String) = prefs.edit().putString("player:$site", signature).apply()
 

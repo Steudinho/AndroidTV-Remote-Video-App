@@ -31,7 +31,7 @@ import java.net.NetworkInterface
 import kotlin.concurrent.thread
 
 class MainActivity : Activity(), Browser.Listener {
-    private enum class Mode { HOME, LOADING, PLAYING, PAGE }
+    private enum class Mode { HOME, SETTINGS, LOADING, PLAYING, PAGE }
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var store: Store
@@ -56,7 +56,8 @@ class MainActivity : Activity(), Browser.Listener {
     private var height = 0
     private var okHeld = false
     private var update: Update? = null
-    private var updating = false
+    /** Fortschrittstext, solange ein Update lädt. */
+    private var downloading: String? = null
 
     private fun <T : View> v(id: Int): T = findViewById(id)
 
@@ -64,10 +65,11 @@ class MainActivity : Activity(), Browser.Listener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.main)
         store = Store(this)
-        pairing = Pairing(store.token) { ui.post { showHome() } }
+        pairing = Pairing(store.token) { ui.post { refresh() } }
         browser = Browser(this, v(R.id.web), { blocker }, this)
         thread { blocker = AdBlocker.load(assets.open("blocklist.txt").bufferedReader()) }
-        v<Button>(R.id.update).setOnClickListener { onUpdateClicked() }
+        v<Button>(R.id.openSettings).setOnClickListener { showSettings(Section.PAIR) }
+        v<Button>(R.id.openOther).setOnClickListener { showSettings(Section.AIRPLAY) }
         showHome()
         checkForUpdate(silent = true)
     }
@@ -101,13 +103,14 @@ class MainActivity : Activity(), Browser.Listener {
     private fun startServer() {
         val s = RemoteServer(PORT, pairing, { assets.open(it).bufferedReader().readText() }) { r -> ui.post { open(r) } }
         server = runCatching { s.start(); s }.getOrNull()
-        if (mode == Mode.HOME) showHome()
+        refresh()
     }
 
     // ---- Ablauf ----
 
     internal fun open(r: PlayRequest) {
         if (isFinishing) return
+        store.used = true
         if (openInProviderApp(r.url)) return
         if (!Browser.supported()) {
             return showHome("Bitte „Android System WebView“ aktualisieren", "Die Version auf diesem Fernseher ist zu alt. Du findest das Update im Play Store.")
@@ -155,7 +158,7 @@ class MainActivity : Activity(), Browser.Listener {
         override fun run() {
             when (mode) {
                 Mode.LOADING -> search()
-                Mode.HOME -> address().let { if (it != lastAddress) { lastAddress = it; showPairing() } }
+                Mode.HOME, Mode.SETTINGS -> address().let { if (it != lastAddress) { lastAddress = it; refresh() } }
                 else -> {}
             }
             ui.postDelayed(this, 1000)
@@ -212,9 +215,10 @@ class MainActivity : Activity(), Browser.Listener {
     private fun setMode(m: Mode) {
         mode = m
         v<View>(R.id.home).show(m == Mode.HOME)
+        v<View>(R.id.settings).show(m == Mode.SETTINGS)
         v<View>(R.id.loading).show(m == Mode.LOADING)
         v<View>(R.id.cursor).show(m == Mode.PAGE)
-        v<View>(R.id.web).visibility = if (m == Mode.HOME) View.INVISIBLE else View.VISIBLE
+        v<View>(R.id.web).visibility = if (m == Mode.HOME || m == Mode.SETTINGS) View.INVISIBLE else View.VISIBLE
         v<View>(R.id.bar).show(false)
         v<View>(R.id.list).show(false)
     }
@@ -231,17 +235,93 @@ class MainActivity : Activity(), Browser.Listener {
 
     // ---- Startseite ----
 
-    private fun showHome(title: String? = null, message: String? = null) {
-        if (title == null && mode != Mode.HOME) return showPairing()
+    private fun showHome(title: String = "Bereit", message: String? = null) {
         setMode(Mode.HOME)
-        v<TextView>(R.id.title).text = title ?: "Bereit"
+        v<TextView>(R.id.title).text = title
         v<TextView>(R.id.message).text = message
             ?: "Starte das Video kurz in Safari. Tippe auf „Teilen“ und dann auf „An TV senden“."
-        v<TextView>(R.id.hint).text =
-            "Zum ersten Mal hier? Scanne den Code mit der iPhone-Kamera. iPhone und Fernseher müssen im selben WLAN sein."
-        showPairing()
-        showUpdateButton()
-        v<Button>(R.id.update).requestFocus()
+        refreshHome()
+        v<Button>(R.id.openSettings).requestFocus()
+    }
+
+    private fun refreshHome() {
+        v<TextView>(R.id.hint).text = when {
+            address().isEmpty() -> "Der Fernseher ist nicht mit dem Netzwerk verbunden."
+            server == null -> "Der Empfang ließ sich nicht starten. Öffne die App noch einmal."
+            update != null -> "Version ${update?.version} ist da. Du findest sie in den Einstellungen."
+            !store.used -> "Zum ersten Mal hier? Verbinde dein iPhone in den Einstellungen."
+            else -> ""
+        }
+    }
+
+    // ---- Einstellungen ----
+
+    private enum class Section(val label: String) {
+        PAIR("iPhone verbinden"), AIRPLAY("AirPlay"), CAST("Google Cast"), UPDATE("Updates")
+    }
+
+    private var section = Section.PAIR
+
+    private fun showSettings(focus: Section) {
+        setMode(Mode.SETTINGS)
+        val rows = v<LinearLayout>(R.id.settingsRows)
+        rows.removeAllViews()
+        for (s in Section.entries) row(rows, s.label, "") { onSectionClicked(s) }.setOnFocusChangeListener { _, on -> if (on) showDetail(s) }
+        showDetail(focus)
+        rows.getChildAt(focus.ordinal).requestFocus()
+    }
+
+    private fun showDetail(s: Section) {
+        section = s
+        v<View>(R.id.pair).show(s == Section.PAIR)
+        val (title, text, action) = when (s) {
+            Section.PAIR -> Triple(
+                "iPhone verbinden",
+                "Scanne den Code mit der iPhone-Kamera und folge der Anleitung auf dem iPhone. Das ist nur einmal nötig. Beide Geräte müssen im selben WLAN sein.", "",
+            )
+            Section.AIRPLAY -> Triple(
+                "AirPlay über AirScreen",
+                "Gut, wenn eine Seite mit „An TV senden“ nicht klappt. Die App AirScreen zeigt auch den ganzen iPhone-Bildschirm.\n\n" +
+                    "Öffne AirScreen. Wische dann auf dem iPhone von oben rechts nach unten, tippe auf „Bildschirmsynchronisierung“ und wähle den Fernseher.",
+                if (airScreen() != null) "OK: AirScreen öffnen" else "OK: AirScreen im Play Store suchen",
+            )
+            Section.CAST -> Triple(
+                "Google Cast",
+                "Das ist in den meisten Fernsehern mit Android TV schon eingebaut, du musst nichts starten.\n\n" +
+                    "Tippe auf dem iPhone in Apps wie YouTube auf das Cast-Symbol und wähle den Fernseher. Webseiten in Safari unterstützen Google Cast nicht.", "",
+            )
+            Section.UPDATE -> Triple(
+                "Updates",
+                "Installiert ist Version ${BuildConfig.VERSION_NAME}." + (update?.let { "\nVersion ${it.version} ist verfügbar." } ?: ""),
+                downloading ?: update?.let { "OK: Version ${it.version} installieren" } ?: "OK: Nach Updates suchen",
+            )
+        }
+        v<TextView>(R.id.detailTitle).text = title
+        v<TextView>(R.id.detailText).text = text
+        v<TextView>(R.id.detailAction).text = action
+        if (s == Section.PAIR) showPairing()
+    }
+
+    private fun onSectionClicked(s: Section) {
+        when (s) {
+            Section.AIRPLAY -> openAirScreen()
+            Section.UPDATE -> onUpdateClicked()
+            else -> {}
+        }
+    }
+
+    private fun airScreen(): Intent? =
+        packageManager.getLeanbackLaunchIntentForPackage(AIRSCREEN) ?: packageManager.getLaunchIntentForPackage(AIRSCREEN)
+
+    private fun openAirScreen() {
+        val intent = airScreen() ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=AirScreen&c=apps"))
+        runCatching { startActivity(intent) }.onFailure { toast("Der Play Store lässt sich nicht öffnen. Suche dort nach „AirScreen“.") }
+    }
+
+    /** Nach Netzwerkwechsel, neuem Code oder Update-Prüfung. */
+    private fun refresh() {
+        if (mode == Mode.HOME) refreshHome()
+        if (mode == Mode.SETTINGS) showDetail(section)
     }
 
     private fun showPairing() {
@@ -249,10 +329,11 @@ class MainActivity : Activity(), Browser.Listener {
         val code = v<TextView>(R.id.code)
         val label = v<TextView>(R.id.address)
         val qr = v<ImageView>(R.id.qr)
-        if (address.isEmpty() || server == null) {
-            code.text = if (address.isEmpty()) "Kein WLAN" else "Nicht erreichbar"
-            label.text = if (address.isEmpty()) "Verbinde den Fernseher mit dem Netzwerk" else "Starte die App neu"
-            qr.setImageDrawable(null)
+        val ready = address.isNotEmpty() && server != null
+        qr.show(ready)
+        if (!ready) {
+            code.text = if (address.isEmpty()) "Kein Netzwerk" else "Nicht erreichbar"
+            label.text = if (address.isEmpty()) "Verbinde zuerst den Fernseher" else "Öffne die App noch einmal"
             return
         }
         code.text = pairing.code.chunked(3).joinToString(" ")
@@ -336,10 +417,11 @@ class MainActivity : Activity(), Browser.Listener {
 
     private fun hideList() = v<View>(R.id.list).show(false)
 
-    private fun row(parent: LinearLayout, text: String, note: String, action: () -> Unit) {
+    private fun row(parent: LinearLayout, text: String, note: String, action: () -> Unit): Button {
         val b = Button(this).apply {
             this.text = if (note.isEmpty()) text else "$text\n$note"
             isAllCaps = false
+            isFocusableInTouchMode = true
             textSize = 18f
             gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
             setBackgroundResource(R.drawable.row)
@@ -352,6 +434,7 @@ class MainActivity : Activity(), Browser.Listener {
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.bottomMargin = (8 * resources.displayMetrics.density).toInt()
         parent.addView(b, lp)
+        return b
     }
 
     private fun describe(video: Video): String {
@@ -435,10 +518,11 @@ class MainActivity : Activity(), Browser.Listener {
         val down = e.action == KeyEvent.ACTION_DOWN
         val listOpen = v<View>(R.id.list).visibility == View.VISIBLE
         if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (mode == Mode.HOME) return super.dispatchKeyEvent(e)
             if (e.action == KeyEvent.ACTION_UP && !e.isCanceled) back(listOpen)
-            return mode != Mode.HOME || super.dispatchKeyEvent(e)
+            return true
         }
-        if (listOpen || mode == Mode.HOME || mode == Mode.LOADING) return super.dispatchKeyEvent(e)
+        if (listOpen || mode == Mode.HOME || mode == Mode.SETTINGS || mode == Mode.LOADING) return super.dispatchKeyEvent(e)
         if (e.keyCode == KeyEvent.KEYCODE_MENU) { if (down) showList(); return true }
         val handled = if (mode == Mode.PLAYING) playingKey(e, down) else pageKey(e, down)
         return handled || super.dispatchKeyEvent(e)
@@ -493,13 +577,6 @@ class MainActivity : Activity(), Browser.Listener {
 
     private val updater = Updater(BuildConfig.GITHUB_REPO, BuildConfig.VERSION_NAME)
 
-    private fun showUpdateButton() {
-        v<Button>(R.id.update).apply {
-            show(BuildConfig.GITHUB_REPO.isNotEmpty())
-            text = update?.let { "Version ${it.version} installieren" } ?: "Nach Updates suchen (Version ${BuildConfig.VERSION_NAME})"
-        }
-    }
-
     private fun checkForUpdate(silent: Boolean) {
         if (BuildConfig.GITHUB_REPO.isEmpty()) return
         thread {
@@ -507,7 +584,7 @@ class MainActivity : Activity(), Browser.Listener {
             ui.post {
                 if (isDestroyed) return@post
                 update = result.getOrNull()
-                if (!updating) showUpdateButton()
+                refresh()
                 if (silent) return@post
                 if (result.isFailure) toast("GitHub ist gerade nicht erreichbar. Versuche es später noch einmal.")
                 else if (update == null) toast("Du hast die neueste Version.")
@@ -516,26 +593,25 @@ class MainActivity : Activity(), Browser.Listener {
     }
 
     private fun onUpdateClicked() {
-        if (updating) return
+        if (downloading != null) return
         val u = update ?: return checkForUpdate(silent = false)
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            toast("Erlaube „An TV senden“, Apps zu installieren. Drücke danach noch einmal auf den Knopf.")
+            toast("Erlaube „An TV senden“, Apps zu installieren. Drücke danach hier noch einmal OK.")
             val direct = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             runCatching { startActivity(direct) }.onFailure {
                 runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             }
             return
         }
-        updating = true
-        val button = v<Button>(R.id.update)
+        downloading = "Lädt Version ${u.version}"
+        refresh()
         val file = File(cacheDir, "updates/an-tv-senden.apk")
-        button.text = "Lädt Version ${u.version}"
         thread {
-            val result = runCatching { updater.download(u, file) { p -> ui.post { button.text = "Lädt Version ${u.version}: $p %" } } }
+            val result = runCatching { updater.download(u, file) { p -> ui.post { if (downloading != null) { downloading = "Lädt Version ${u.version}: $p %"; refresh() } } } }
             ui.post {
                 if (isDestroyed) return@post
-                updating = false
-                showUpdateButton()
+                downloading = null
+                refresh()
                 result.onSuccess { install(file) }.onFailure { toast("Update nicht geladen: ${it.message}") }
             }
         }
@@ -552,6 +628,7 @@ class MainActivity : Activity(), Browser.Listener {
 
     companion object {
         const val PORT = 8099
+        private const val AIRSCREEN = "com.ionitech.airscreen"
 
         fun clock(seconds: Double): String {
             if (!seconds.isFinite() || seconds < 0) return "--:--"
