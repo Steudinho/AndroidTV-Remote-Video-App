@@ -46,6 +46,7 @@ class MainActivity : Activity(), Browser.Listener {
     private var current: Video? = null
     private var candidate: Video? = null
     private var startedAt = 0L
+    private var finishedAt = 0L
     private var clicks = 0
     /** In der Seitenansicht: startet der Nutzer ein Video, geht es ins Vollbild. */
     private var pickUpPlaying = false
@@ -102,8 +103,9 @@ class MainActivity : Activity(), Browser.Listener {
 
     // ---- Ablauf ----
 
-    private fun open(r: PlayRequest) {
+    internal fun open(r: PlayRequest) {
         if (isFinishing) return
+        if (openInProviderApp(r.url)) return
         if (!Browser.supported()) {
             return showHome("Bitte „Android System WebView“ aktualisieren", "Die Version auf diesem Fernseher ist zu alt. Du findest das Update im Play Store.")
         }
@@ -115,6 +117,27 @@ class MainActivity : Activity(), Browser.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         resetSearch()
         browser.load(r.url, store.adBlock(site))
+    }
+
+    private fun openInProviderApp(url: String): Boolean {
+        val provider = ProviderApps.forUrl(url) ?: return false
+        for (name in provider.packages) {
+            val video = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("source", "30") // Netflix startet Links auf dem Fernseher nur damit direkt.
+            if (runCatching { startActivity(video) }.isSuccess) {
+                goHome()
+                return true
+            }
+            val app = packageManager.getLeanbackLaunchIntentForPackage(name)
+                ?: packageManager.getLaunchIntentForPackage(name) ?: continue
+            if (runCatching { startActivity(app) }.isSuccess) {
+                goHome()
+                toast("${provider.name} kann den Link nicht direkt öffnen. Wähle das Video bitte dort aus.")
+                return true
+            }
+        }
+        return false
     }
 
     private fun resetSearch() {
@@ -147,17 +170,18 @@ class MainActivity : Activity(), Browser.Listener {
             if (candidate?.let { it.frame == winner.frame && it.id == winner.id } == true) return play(winner)
         }
         candidate = winner
-        if (winner == null && ((elapsed > 5000 && clicks == 0) || (elapsed > 10_000 && clicks == 1))) {
+        if (winner == null && browser.finished && ((elapsed > 5000 && clicks == 0) || (elapsed > 10_000 && clicks == 1))) {
             clicks++
             browser.settle()
             browser.clickPlay()
         }
-        if (elapsed < 18_000) return
+        // Langsame Fernseher und schwere Seiten: Die Frist läuft erst, wenn die Seite geladen ist.
+        if (elapsed < 60_000 && (!browser.finished || System.currentTimeMillis() - finishedAt < 15_000)) return
         val last = Ranker.clearWinner(ranked, lastChance = true)
         when {
             last != null -> play(last)
             ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
-            else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
+            else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger oder melde dich hier zuerst an.", pickUp = true)
         }
     }
 
@@ -318,6 +342,8 @@ class MainActivity : Activity(), Browser.Listener {
         if (mode == Mode.LOADING) resetSearch()
     }
 
+    override fun onPageFinished() { finishedAt = System.currentTimeMillis() }
+
     override fun onVideos(videos: List<Video>) {
         if (mode != Mode.PAGE || !pickUpPlaying || v<View>(R.id.list).visibility == View.VISIBLE) return
         videos.filter { it.playing && !it.muted && it.area > 0.1 }.maxByOrNull { it.area }?.let(::play)
@@ -339,7 +365,10 @@ class MainActivity : Activity(), Browser.Listener {
         if (!state.waiting) stuckSince = 0 else if (stuckSince == 0L) stuckSince = now
         val stuck = stuckSince != 0L && now - stuckSince > 25_000
         if (state.error == 0 && !stuck) return
-        if (state.drm) return goHome("Kopiergeschützt", "Dieses Video lässt sich nur in der App des Anbieters abspielen.")
+        if (state.drm) {
+            val provider = request?.let { ProviderApps.forUrl(it.url) }?.name ?: "des Anbieters"
+            return goHome("Kopiergeschützt", "Der Anbieter gibt das Video für diesen Fernseher nur in seiner App frei. Installiere die App $provider aus dem Play Store und sende das Video noch einmal.")
+        }
         showPage(
             if (stuck) "Das Video lädt nicht weiter. Hier ist die Seite." else "Der Fernseher kann dieses Video nicht abspielen. Hier ist die Seite.",
             pickUp = false,

@@ -52,6 +52,13 @@ class LogicTest {
         assertNull(PlayRequest.fromJson("kaputt"))
     }
 
+    @Test fun providerApps() {
+        assertEquals("Netflix", ProviderApps.forUrl("https://www.netflix.com/watch/1?x=2")?.name)
+        assertEquals("Prime Video", ProviderApps.forUrl("https://www.amazon.de/gp/video/detail/B0/ref=x")?.name)
+        assertNull(ProviderApps.forUrl("https://www.amazon.de/dp/B0"))
+        assertNull(ProviderApps.forUrl("https://example.org/netflix.com"))
+    }
+
     private fun release(tag: String, assets: String) = """{"tag_name":"$tag","assets":[$assets]}"""
 
     @Test fun updates() {

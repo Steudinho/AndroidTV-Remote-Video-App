@@ -36,6 +36,7 @@ class Browser(
 ) {
     interface Listener {
         fun onPageStarted()
+        fun onPageFinished()
         fun onVideos(videos: List<Video>)
         fun onState(state: PlayState)
         fun onVideoLost()
@@ -56,6 +57,9 @@ class Browser(
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     @Volatile private var pageHost = ""
 
+    /** Die Seite ist fertig geladen. */
+    var finished = false
+        private set
     var webView: WebView? = null
         private set
     val inFullscreen get() = customView != null
@@ -65,7 +69,9 @@ class Browser(
         destroy()
         adBlock = useAdBlock
         settled = false
+        finished = false
         pageHost = hostOf(url)
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         val web = WebView(activity)
         webView = web
         web.setBackgroundColor(Color.BLACK)
@@ -196,10 +202,15 @@ class Browser(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             pageHost = hostOf(url)
+            finished = false
             listener.onPageStarted()
         }
 
-        override fun onPageFinished(view: WebView, url: String) { settled = true }
+        override fun onPageFinished(view: WebView, url: String) {
+            settled = true
+            finished = true
+            listener.onPageFinished()
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) listener.onLoadError()

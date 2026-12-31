@@ -19,6 +19,11 @@ Gib dem Fernseher im Router möglichst eine feste IP-Adresse. Ändert sie sich, 
 2. Starte das Video kurz in Safari und verlasse das Vollbild.
 3. Tippe auf **Teilen** und dann auf **An TV senden**.
 
+## Kopiergeschützte Videos
+Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die Freigabe auf dem iPhone gilt deshalb nicht für den Fernseher, dein Konto aber schon:
+- Ist die TV-App des Anbieters installiert (z. B. Netflix, Disney+, Prime Video), öffnet „An TV senden“ das Video dort. Melde dich in dieser App einmal an.
+- Sonst versucht die App es auf der Webseite. Melde dich dort einmal mit dem Zeiger an.
+
 ## Fernbedienung
 | Taste | Beim Video | Auf der Webseite |
 |---|---|---|
@@ -34,7 +39,7 @@ Läuft das falsche Video, drücke **▼** und wähle ein anderes. Die App merkt 
 Die App sucht beim Start nach einer neuen Version. Gibt es eine, steht auf der Startseite ein Knopf zum Installieren.
 
 ## Was nicht geht
-- Kopiergeschützte Dienste wie Netflix, Disney+ oder Prime Video.
+- Kopiergeschützte Videos von Anbietern, die weder eine App für deinen Fernseher haben noch die Wiedergabe im Browser erlauben.
 - Werbung entfernen, die fest ins Video eingebaut ist.
 - Auf Seiten mit Anmeldung musst du dich einmal am Fernseher anmelden.
 
