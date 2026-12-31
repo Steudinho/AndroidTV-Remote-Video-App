@@ -98,7 +98,8 @@
       var found = {};
       box.querySelectorAll('li,button,a,div,span,[role^="menuitem"]').forEach(function (e) {
         if (e.childElementCount > 3) return;
-        var m = /^\s*(2160|1440|1080|720|480|360|240)\s*p?(?:60)?\s*(?:HD|FHD|4K)?\s*$/i.exec(e.textContent);
+        var m = /^\s*(?:(?:4K|UHD|FHD|Full HD|HD)\s*)?\(?(2160|1440|1080|720|480|360|240)\s*p?(?:60)?\)?\s*(?:HD|FHD|UHD|Full HD|4K)?\s*$/i.exec(e.textContent) ||
+          (/^\s*(4K|UHD)\s*$/i.test(e.textContent) && [0, 2160]);
         if (!m) return;
         var link = e.closest('a[href]');
         if (link && !/^(#|javascript:)/i.test(link.getAttribute('href'))) return;
@@ -109,16 +110,51 @@
     return {};
   }
 
+  // Andere Player hinterlegen je Stufe eine eigene Datei: <source title="1080p" src="…">.
+  function sourceLevels(v) {
+    var found = {};
+    v.querySelectorAll('source[src]').forEach(function (s) {
+      if (s.type && !v.canPlayType(s.type)) return;
+      var names = ['size', 'res', 'label', 'title', 'data-quality', 'data-res'].map(function (n) { return s.getAttribute(n) || ''; });
+      var file = s.src.split(/[?#]/)[0].split('/').pop();
+      var h = names.map(heightIn).filter(Boolean)[0] || heightIn((/(?:^|[_.-])(2160|1440|1080|720|480|360|240)p?(?=[_.-]|$)/i.exec(file) || [])[1]);
+      if (h) found[h] = s.src;
+    });
+    return Object.keys(found).length > 1 ? found : {};
+  }
+
+  function heightIn(text) {
+    if (/\b(4k|uhd)\b/i.test(text || '')) return 2160;
+    var m = /(?:^|\D)(2160|1440|1080|720|480|360|240)(?!\d)/.exec(text || '');
+    return m ? +m[1] : 0;
+  }
+
+  function chooseSource(v, src) {
+    var old = v.currentSrc, at = v.currentTime, length = v.duration;
+    if (src === old) return;
+    function load(url) {
+      pending = at > 0 ? { position: at, duration: length } : null;
+      v.src = url;
+      play(v);
+    }
+    function stop() { v.removeEventListener('error', back); v.removeEventListener('loadeddata', stop); }
+    function back() { stop(); load(old); }
+    v.addEventListener('error', back);
+    v.addEventListener('loadeddata', stop);
+    load(src);
+  }
+
   function levels() {
     if (!selected) return [];
     var p = youtube();
     var list = p ? p.getAvailableQualityLevels().map(function (l) { return YT[l]; }).filter(Boolean)
-      : Object.keys(menuLevels(selected)).map(Number);
+      : Object.keys(Object.assign({}, menuLevels(selected), sourceLevels(selected))).map(Number);
     return list.sort(function (a, b) { return b - a; });
   }
 
   function chooseMenu(height) {
-    var item = menuLevels(selected)[height];
+    var item = menuLevels(selected)[height], src = sourceLevels(selected)[height];
+    if (!item && src) return chooseSource(selected, src);
     if (!item) return;
     var at = selected.currentTime, length = selected.duration;
     item.click();
@@ -336,6 +372,7 @@
       var r = v.getBoundingClientRect();
       return 'Video ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' Quelle:' + (v.currentSrc ? v.currentSrc.split(':')[0] : 'keine') +
         ' Dauer:' + Math.round(v.duration) + ' Status:' + v.readyState + '/' + v.networkState + (v.paused ? ' steht' : ' läuft') +
+        ' Bild:' + shortSide(v) + 'p Stufen:' + (Object.keys(Object.assign({}, menuLevels(v), sourceLevels(v))).join('/') || 'keine') + ' Dateien:' + v.querySelectorAll('source').length +
         (v.error ? ' Fehler:' + v.error.code : '');
     });
     var box = playerBox();

@@ -42,6 +42,9 @@ pages['/ad'] = html(`${synth}<video id=ad width=640 height=360 autoplay></video>
 pages['/embed'] = html(`<div style="height:6000px">Text</div><iframe loading=lazy allow=autoplay src="http://localhost:PORT/tapme" width=640 height=360 style="border:0"></iframe>`);
 pages['/tapme'] = html(`${synth}<div id=b style="width:640px;height:360px;background:#333">▶</div><script>b.onclick=e=>{if(!e.isTrusted)return;const v=document.createElement('video');v.width=640;v.height=360;b.replaceWith(v);make(v,600).then(()=>v.play())}</script>`);
 pages['/previews'] = html(`${synth}<video id=v width=640 height=360></video><a href=/x><video id=p width=320 height=180></video></a><script>make(v,600);make(p,20)</script>`);
+pages['/sources'] = html(`${synth}<video id=v width=640 height=360></video><script>
+const f=async(title,secs)=>{const e={};await make(e,secs);const s=document.createElement('source');s.title=title;s.src=e.src;s.type='audio/wav';v.append(s);return e.src};
+(async()=>{await f('720p',600);window.good=await f('1080p',600);await f('4K',600);const s=document.createElement('source');s.title='360p';s.src='/fehlt.wav';v.append(s);v.load()})()</script>`);
 pages['/human'] = `<!doctype html><title>Nur einen Moment…</title><div class="mainPlayer" style="width:640px;height:360px">Prüfung</div><a id=ok href=/video>ok</a>`;
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -202,6 +205,19 @@ const tests = {
     await t.cmd(g.frame, { cmd: 'clickPlay', buttons: true });
     await sleep(200);
     assert(!t.log.some((m) => m.type === 'tap'));
+    await t.ctx.close();
+  },
+  async 'Stufen als eigene Dateien: beste passende, Position bleibt, Rückfall bei Fehler'(b, base) {
+    const t = await open(b, base + '/sources');
+    const v = await t.video(590);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 100, duration: 600 });
+    const on = () => t.page.waitForFunction(() => { const v = document.querySelector('video'); return v.currentSrc === window.good && v.currentTime >= 100 && !v.paused; }, null, { timeout: 9000 });
+    await on();
+    const state = t.log.filter((m) => m.type === 'state' && m.levels.length).pop();
+    assert.deepEqual(state.levels, [2160, 1080, 720, 360]);
+    await t.cmd(v.frame, { cmd: 'quality', height: 360 });
+    await sleep(800);
+    await on();
     await t.ctx.close();
   },
   async 'Videos in Links gelten als Vorschau'(b, base) {
