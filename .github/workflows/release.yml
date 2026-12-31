@@ -1,7 +1,8 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+concurrency: release
 permissions:
   contents: write
 jobs:
@@ -9,9 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Neue Version?
+        id: version
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V="$(sed -n 's/^appVersion=//p' gradle.properties)"
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "neu=false"; else echo "neu=true"; fi >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
+        if: steps.version.outputs.neu == 'true'
         with: { distribution: temurin, java-version: 21 }
       - name: APK testen, bauen und signieren
+        if: steps.version.outputs.neu == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           TVSEND_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -19,9 +29,11 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo "Secret KEYSTORE_BASE64 fehlt"; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.jks"
           export TVSEND_KEYSTORE="$RUNNER_TEMP/key.jks"
-          V="${GITHUB_REF_NAME#v}"
-          ./gradlew testDebugUnitTest assembleRelease -PappVersion="$V" -PgithubRepo="$GITHUB_REPOSITORY"
+          ./gradlew testDebugUnitTest assembleRelease -PgithubRepo="$GITHUB_REPOSITORY"
           cp app/build/outputs/apk/release/app-release.apk an-tv-senden.apk
       - name: Release anlegen
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" an-tv-senden.apk --title "$GITHUB_REF_NAME" --generate-notes
+        if: steps.version.outputs.neu == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.v }}
+        run: gh release create "$TAG" an-tv-senden.apk --target "$GITHUB_SHA" --title "$TAG" --generate-notes

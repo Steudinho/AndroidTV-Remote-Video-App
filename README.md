@@ -39,6 +39,6 @@ Die App sucht beim Start nach einer neuen Version. Gibt es eine, steht auf der S
 - Auf Seiten mit Anmeldung musst du dich einmal am Fernseher anmelden.
 
 ## Entwicklung
-Tests: `./gradlew testDebugUnitTest` und `node tests/web/inject.test.js` (braucht Playwright). Ein Tag `vX.Y.Z` baut und veröffentlicht eine signierte APK. Dafür nötig sind die Actions-Secrets `KEYSTORE_BASE64` und `KEYSTORE_PASSWORD`.
+Tests: `./gradlew testDebugUnitTest` und `node tests/web/inject.test.js` (braucht Playwright). Steht auf `main` in `gradle.properties` eine neue `appVersion`, baut und veröffentlicht GitHub eine signierte APK. Dafür nötig sind die Actions-Secrets `KEYSTORE_BASE64` und `KEYSTORE_PASSWORD`.
 
 Werbeliste: [StevenBlack/hosts](https://github.com/StevenBlack/hosts), MIT-Lizenz.
