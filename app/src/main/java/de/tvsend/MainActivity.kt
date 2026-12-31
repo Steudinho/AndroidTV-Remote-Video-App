@@ -1,0 +1,498 @@
+package de.tvsend
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
+
+class MainActivity : Activity(), Browser.Listener {
+    private enum class Mode { HOME, LOADING, PLAYING, PAGE }
+
+    private val ui = Handler(Looper.getMainLooper())
+    private lateinit var store: Store
+    private lateinit var pairing: Pairing
+    private lateinit var browser: Browser
+    private var server: RemoteServer? = null
+    @Volatile private var blocker: AdBlocker? = null
+
+    private var mode = Mode.HOME
+    private var request: PlayRequest? = null
+    private var site = ""
+    private var current: Video? = null
+    private var candidate: Video? = null
+    private var startedAt = 0L
+    private var clicks = 0
+    /** In der Seitenansicht: startet der Nutzer ein Video, geht es ins Vollbild. */
+    private var pickUpPlaying = false
+    private var stuckSince = 0L
+    private var okHeld = false
+    private var update: Update? = null
+    private var updating = false
+
+    private fun <T : View> v(id: Int): T = findViewById(id)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.main)
+        store = Store(this)
+        pairing = Pairing(store.token) { ui.post { showHome() } }
+        browser = Browser(this, v(R.id.web), { blocker }, this)
+        thread { blocker = AdBlocker.load(assets.open("blocklist.txt").bufferedReader()) }
+        v<Button>(R.id.update).setOnClickListener { onUpdateClicked() }
+        showHome()
+        checkForUpdate(silent = true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startServer()
+        ui.post(ticker)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ui.removeCallbacks(ticker)
+        browser.pause()
+        browser.webView?.onPause()
+        server?.stop()
+        server = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        browser.webView?.onResume()
+    }
+
+    override fun onDestroy() {
+        browser.destroy()
+        ui.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    private fun startServer() {
+        val s = RemoteServer(PORT, pairing, { assets.open(it).bufferedReader().readText() }) { r -> ui.post { open(r) } }
+        server = runCatching { s.start(); s }.getOrNull()
+        if (mode == Mode.HOME) showHome()
+    }
+
+    // ---- Ablauf ----
+
+    private fun open(r: PlayRequest) {
+        if (isFinishing) return
+        if (!Browser.supported()) {
+            return showHome("Bitte „Android System WebView“ aktualisieren", "Die Version auf diesem Fernseher ist zu alt. Du findest das Update im Play Store.")
+        }
+        request = r
+        site = Sites.siteOf(hostOf(r.url))
+        current = null
+        setMode(Mode.LOADING)
+        v<TextView>(R.id.loadingText).text = "Suche das Video auf $site"
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        resetSearch()
+        browser.load(r.url, store.adBlock(site))
+    }
+
+    private fun resetSearch() {
+        startedAt = System.currentTimeMillis()
+        candidate = null
+        clicks = 0
+        stuckSince = 0
+    }
+
+    private val ticker = object : Runnable {
+        private var lastAddress = ""
+        override fun run() {
+            when (mode) {
+                Mode.LOADING -> search()
+                Mode.HOME -> address().let { if (it != lastAddress) { lastAddress = it; showPairing() } }
+                else -> {}
+            }
+            ui.postDelayed(this, 1000)
+        }
+    }
+
+    private fun ranked() = Ranker.rank(browser.videos(), request, store.player(site))
+
+    private fun search() {
+        val elapsed = System.currentTimeMillis() - startedAt
+        val ranked = ranked()
+        val winner = Ranker.clearWinner(ranked)
+        // Ein Sieger muss zwei Sekunden lang vorn bleiben, Seiten laden ihre Videos nacheinander.
+        if (winner != null && elapsed > 2500) {
+            if (candidate?.let { it.frame == winner.frame && it.id == winner.id } == true) return play(winner)
+        }
+        candidate = winner
+        if (winner == null && ((elapsed > 5000 && clicks == 0) || (elapsed > 10_000 && clicks == 1))) {
+            clicks++
+            browser.clickPlay()
+        }
+        if (elapsed < 18_000) return
+        val last = Ranker.clearWinner(ranked, lastChance = true)
+        when {
+            last != null -> play(last)
+            ranked.isNotEmpty() -> { setMode(Mode.PAGE); showList() }
+            else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
+        }
+    }
+
+    private fun play(video: Video) {
+        // Die Position vom iPhone gilt nur für das Video, zu dem sie gehört, und nur einmal.
+        val hint = request?.takeIf { it.position > 0 }
+        current = video
+        browser.settle()
+        browser.select(video, hint)
+        request = request?.copy(position = 0.0)
+        stuckSince = 0
+        setMode(Mode.PLAYING)
+        showBar()
+    }
+
+    private fun showPage(message: String?, pickUp: Boolean) {
+        browser.release()
+        browser.settle()
+        current = null
+        pickUpPlaying = pickUp
+        setMode(Mode.PAGE)
+        message?.let(::toast)
+    }
+
+    private fun setMode(m: Mode) {
+        mode = m
+        v<View>(R.id.home).show(m == Mode.HOME)
+        v<View>(R.id.loading).show(m == Mode.LOADING)
+        v<View>(R.id.cursor).show(m == Mode.PAGE)
+        v<View>(R.id.web).visibility = if (m == Mode.HOME) View.INVISIBLE else View.VISIBLE
+        v<View>(R.id.bar).show(false)
+        v<View>(R.id.list).show(false)
+    }
+
+    private fun View.show(on: Boolean) { visibility = if (on) View.VISIBLE else View.GONE }
+
+    private fun goHome(title: String = "Bereit", message: String? = null) {
+        browser.destroy()
+        request = null
+        current = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        showHome(title, message)
+    }
+
+    // ---- Startseite ----
+
+    private fun showHome(title: String? = null, message: String? = null) {
+        if (title == null && mode != Mode.HOME) return showPairing()
+        setMode(Mode.HOME)
+        v<TextView>(R.id.title).text = title ?: "Bereit"
+        v<TextView>(R.id.message).text = message
+            ?: "Starte das Video kurz in Safari. Tippe auf „Teilen“ und dann auf „An TV senden“."
+        v<TextView>(R.id.hint).text =
+            "Zum ersten Mal hier? Scanne den Code mit der iPhone-Kamera. iPhone und Fernseher müssen im selben WLAN sein."
+        showPairing()
+        showUpdateButton()
+        v<Button>(R.id.update).requestFocus()
+    }
+
+    private fun showPairing() {
+        val address = address()
+        val code = v<TextView>(R.id.code)
+        val label = v<TextView>(R.id.address)
+        val qr = v<ImageView>(R.id.qr)
+        if (address.isEmpty() || server == null) {
+            code.text = if (address.isEmpty()) "Kein WLAN" else "Nicht erreichbar"
+            label.text = if (address.isEmpty()) "Verbinde den Fernseher mit dem Netzwerk" else "Starte die App neu"
+            qr.setImageDrawable(null)
+            return
+        }
+        code.text = pairing.code.chunked(3).joinToString(" ")
+        label.text = "$address:$PORT"
+        qr.setImageBitmap(qrCode("http://$address:$PORT/?code=${pairing.code}"))
+    }
+
+    private fun address(): String = runCatching {
+        NetworkInterface.getNetworkInterfaces().asSequence()
+            .filter { it.isUp && !it.isLoopback }
+            .sortedBy { if (it.name.startsWith("eth") || it.name.startsWith("wlan")) 0 else 1 }
+            .flatMap { it.inetAddresses.asSequence() }
+            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+    }.getOrNull().orEmpty()
+
+    private fun qrCode(text: String): Bitmap {
+        val size = 440
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2))
+        val pixels = IntArray(size * size) { if (m.get(it % size, it / size)) Color.BLACK else Color.WHITE }
+        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.RGB_565)
+    }
+
+    // ---- Wiedergabeleiste und Liste ----
+
+    private val hideBar = Runnable { v<View>(R.id.bar).show(false) }
+
+    private fun showBar() {
+        if (mode != Mode.PLAYING) return
+        v<View>(R.id.bar).show(true)
+        ui.removeCallbacks(hideBar)
+        ui.postDelayed(hideBar, 4000)
+    }
+
+    private fun showList() {
+        val rows = v<LinearLayout>(R.id.rows)
+        rows.removeAllViews()
+        ranked().take(8).forEachIndexed { i, r ->
+            val running = current?.let { it.frame == r.video.frame && it.id == r.video.id } == true
+            val note = if (running) "läuft gerade" else if (i == 0) "empfohlen" else ""
+            row(rows, "${i + 1}   ${describe(r.video)}", note) {
+                store.rememberPlayer(site, r.video.signature)
+                play(r.video)
+            }
+        }
+        if (rows.childCount == 0) row(rows, "Keine Videos gefunden", "") { hideList() }
+        row(rows, "Webseite anzeigen", "") { showPage(null, pickUp = false) }
+        val on = store.adBlock(site)
+        row(rows, if (on) "Werbeblocker hier ausschalten" else "Werbeblocker hier einschalten", "lädt die Seite neu") {
+            store.setAdBlock(site, !on)
+            open(PlayRequest(browser.webView?.url ?: request?.url ?: return@row))
+        }
+        v<View>(R.id.bar).show(false)
+        v<View>(R.id.list).show(true)
+        rows.getChildAt(0).requestFocus()
+    }
+
+    private fun hideList() = v<View>(R.id.list).show(false)
+
+    private fun row(parent: LinearLayout, text: String, note: String, action: () -> Unit) {
+        val b = Button(this).apply {
+            this.text = if (note.isEmpty()) text else "$text\n$note"
+            isAllCaps = false
+            textSize = 18f
+            gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            setBackgroundResource(R.drawable.row)
+            setTextColor(getColorStateList(R.color.row_text))
+            stateListAnimator = null
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, p / 2)
+            setOnClickListener { action() }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = (8 * resources.displayMetrics.density).toInt()
+        parent.addView(b, lp)
+    }
+
+    private fun describe(video: Video): String {
+        val length = when {
+            video.duration == Double.POSITIVE_INFINITY -> "Livestream"
+            video.duration > 0 -> clock(video.duration)
+            else -> "Länge unbekannt"
+        }
+        return if (video.height > 0) "$length   ${video.height}p" else length
+    }
+
+    // ---- Meldungen aus der Seite ----
+
+    override fun onPageStarted() {
+        if (mode == Mode.PLAYING) setMode(Mode.LOADING)
+        if (mode == Mode.LOADING) resetSearch()
+    }
+
+    override fun onVideos(videos: List<Video>) {
+        if (mode != Mode.PAGE || !pickUpPlaying || v<View>(R.id.list).visibility == View.VISIBLE) return
+        videos.filter { it.playing && !it.muted && it.area > 0.1 }.maxByOrNull { it.area }?.let(::play)
+    }
+
+    override fun onState(state: PlayState) {
+        if (mode != Mode.PLAYING) return
+        val live = state.duration == Double.POSITIVE_INFINITY
+        val status = when { state.ended -> "Zu Ende"; state.paused -> "Pause"; state.waiting -> "Lädt"; else -> "" }
+        v<TextView>(R.id.time).text = listOf(
+            if (live) "Livestream" else "${clock(state.position)} / ${clock(state.duration)}", status,
+        ).filter { it.isNotEmpty() }.joinToString("     ")
+        v<ProgressBar>(R.id.progress).progress = if (live || state.duration <= 0) 0 else (state.position / state.duration * 1000).toInt()
+        if (state.paused || state.ended) showBar()
+
+        val now = System.currentTimeMillis()
+        if (!state.waiting) stuckSince = 0 else if (stuckSince == 0L) stuckSince = now
+        val stuck = stuckSince != 0L && now - stuckSince > 25_000
+        if (state.error == 0 && !stuck) return
+        if (state.drm) return goHome("Kopiergeschützt", "Dieses Video lässt sich nur in der App des Anbieters abspielen.")
+        showPage(
+            if (stuck) "Das Video lädt nicht weiter. Hier ist die Seite." else "Der Fernseher kann dieses Video nicht abspielen. Hier ist die Seite.",
+            pickUp = false,
+        )
+    }
+
+    override fun onVideoLost() {
+        // Viele Player tauschen das Element nach der Werbung aus. Dann neu suchen.
+        if (mode != Mode.PLAYING) return
+        current = null
+        setMode(Mode.LOADING)
+        resetSearch()
+    }
+
+    override fun onLoadError() = goHome("Seite nicht erreichbar", "Prüfe die Internetverbindung des Fernsehers und sende die Seite noch einmal.")
+
+    override fun onCrashed() = goHome("Die Seite ist abgestürzt", "Sende sie noch einmal. Hilft das nicht, ist sie zu groß für diesen Fernseher.")
+
+    override fun onLeaveSite(url: String, byUser: Boolean) {
+        if (mode != Mode.PAGE || !byUser) return
+        AlertDialog.Builder(this)
+            .setTitle("Zu ${Sites.siteOf(hostOf(url))} wechseln?")
+            .setMessage("Oft ist das Werbung. Für eine Anmeldung kann es nötig sein.")
+            .setNegativeButton("Hier bleiben", null)
+            .setPositiveButton("Wechseln") { _, _ -> browser.openAnyway(url) }
+            .show().getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+    }
+
+    // ---- Fernbedienung ----
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val listOpen = v<View>(R.id.list).visibility == View.VISIBLE
+        if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_UP && !e.isCanceled) back(listOpen)
+            return mode != Mode.HOME || super.dispatchKeyEvent(e)
+        }
+        if (listOpen || mode == Mode.HOME || mode == Mode.LOADING) return super.dispatchKeyEvent(e)
+        if (e.keyCode == KeyEvent.KEYCODE_MENU) { if (down) showList(); return true }
+        val handled = if (mode == Mode.PLAYING) playingKey(e, down) else pageKey(e, down)
+        return handled || super.dispatchKeyEvent(e)
+    }
+
+    private fun back(listOpen: Boolean) {
+        when {
+            mode == Mode.HOME -> {}
+            listOpen -> hideList()
+            browser.inFullscreen -> browser.exitFullscreen()
+            else -> goHome()
+        }
+    }
+
+    private fun playingKey(e: KeyEvent, down: Boolean): Boolean {
+        val step = if (e.repeatCount > 8) 60 else if (e.repeatCount > 0) 30 else 10
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE ->
+                if (down && e.repeatCount == 0) browser.toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (down) browser.play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (down) browser.pause()
+            KeyEvent.KEYCODE_MEDIA_STOP -> if (down) { goHome(); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) browser.seek(-step)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) browser.seek(step)
+            KeyEvent.KEYCODE_DPAD_UP -> {}
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) showList(); return true }
+            else -> return false
+        }
+        showBar()
+        return true
+    }
+
+    private fun pageKey(e: KeyEvent, down: Boolean): Boolean {
+        val page: View = browser.webView ?: return false
+        val cursor = v<CursorView>(R.id.cursor)
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) cursor.move(-1, 0, e.repeatCount, page)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) cursor.move(1, 0, e.repeatCount, page)
+            KeyEvent.KEYCODE_DPAD_UP -> if (down) cursor.move(0, -1, e.repeatCount, page)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) cursor.move(0, 1, e.repeatCount, page)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                down && e.repeatCount == 0 -> okHeld = false
+                down && e.repeatCount > 0 && !okHeld -> { okHeld = true; showList() }
+                !down && !okHeld -> { page.requestFocus(); cursor.click(page) }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    // ---- Updates ----
+
+    private val updater = Updater(BuildConfig.GITHUB_REPO, BuildConfig.VERSION_NAME)
+
+    private fun showUpdateButton() {
+        v<Button>(R.id.update).apply {
+            show(BuildConfig.GITHUB_REPO.isNotEmpty())
+            text = update?.let { "Version ${it.version} installieren" } ?: "Nach Updates suchen (Version ${BuildConfig.VERSION_NAME})"
+        }
+    }
+
+    private fun checkForUpdate(silent: Boolean) {
+        if (BuildConfig.GITHUB_REPO.isEmpty()) return
+        thread {
+            val result = runCatching { updater.check() }
+            ui.post {
+                if (isDestroyed) return@post
+                update = result.getOrNull()
+                if (!updating) showUpdateButton()
+                if (silent) return@post
+                if (result.isFailure) toast("GitHub ist gerade nicht erreichbar. Versuche es später noch einmal.")
+                else if (update == null) toast("Du hast die neueste Version.")
+            }
+        }
+    }
+
+    private fun onUpdateClicked() {
+        if (updating) return
+        val u = update ?: return checkForUpdate(silent = false)
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            toast("Erlaube „An TV senden“, Apps zu installieren. Drücke danach noch einmal auf den Knopf.")
+            val direct = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            runCatching { startActivity(direct) }.onFailure {
+                runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            }
+            return
+        }
+        updating = true
+        val button = v<Button>(R.id.update)
+        val file = File(cacheDir, "updates/an-tv-senden.apk")
+        button.text = "Lädt Version ${u.version}"
+        thread {
+            val result = runCatching { updater.download(u, file) { p -> ui.post { button.text = "Lädt Version ${u.version}: $p %" } } }
+            ui.post {
+                if (isDestroyed) return@post
+                updating = false
+                showUpdateButton()
+                result.onSuccess { install(file) }.onFailure { toast("Update nicht geladen: ${it.message}") }
+            }
+        }
+    }
+
+    private fun install(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { startActivity(intent) }.onFailure { toast("Der Fernseher kann die Installation nicht öffnen.") }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    companion object {
+        const val PORT = 8099
+
+        fun clock(seconds: Double): String {
+            if (!seconds.isFinite() || seconds < 0) return "--:--"
+            val s = seconds.toInt()
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        }
+    }
+}

@@ -1,0 +1,59 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/ground">
+
+    <FrameLayout android:id="@+id/web" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="invisible" />
+
+    <de.tvsend.CursorView android:id="@+id/cursor" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+
+    <LinearLayout android:id="@+id/home" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@color/ground" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingHorizontal="64dp" android:paddingVertical="36dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginEnd="48dp" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium" android:text="Bereit" android:textColor="@color/ink" android:textSize="48sp" />
+            <TextView android:id="@+id/message" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:lineSpacingMultiplier="1.2" android:textColor="@color/ink" android:textSize="20sp" />
+            <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:lineSpacingMultiplier="1.2" android:textColor="@color/soft" android:textSize="16sp" />
+            <Button android:id="@+id/update" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="28dp" android:background="@drawable/row" android:paddingHorizontal="20dp"
+                android:stateListAnimator="@null" android:textAllCaps="false" android:textColor="@color/row_text" android:textSize="16sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/pair" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:gravity="center_horizontal" android:orientation="vertical">
+            <ImageView android:id="@+id/qr" android:layout_width="220dp" android:layout_height="220dp" android:contentDescription="QR-Code zum Koppeln" />
+            <TextView android:id="@+id/code" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:fontFamily="monospace" android:letterSpacing="0.1" android:textColor="@color/lamp" android:textSize="32sp" />
+            <TextView android:id="@+id/address" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/soft" android:textSize="16sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/loading" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@color/ground" android:gravity="center" android:orientation="vertical" android:visibility="gone">
+        <ProgressBar android:layout_width="56dp" android:layout_height="56dp" />
+        <TextView android:id="@+id/loadingText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:gravity="center" android:textColor="@color/ink" android:textSize="22sp" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:background="#CC12161C" android:gravity="center_vertical" android:orientation="vertical"
+        android:paddingHorizontal="48dp" android:paddingTop="16dp" android:paddingBottom="28dp" android:visibility="gone">
+        <TextView android:id="@+id/time" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum" android:textColor="@color/ink" android:textSize="18sp" />
+        <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+            android:layout_height="6dp" android:layout_marginVertical="10dp" android:max="1000" android:progressDrawable="@drawable/progress" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="OK  Pause     ◀ ▶  Spulen     ▼  Anderes Video     Zurück  Beenden" android:textColor="@color/soft" android:textSize="14sp" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/list" android:layout_width="420dp" android:layout_height="match_parent" android:layout_gravity="end"
+        android:background="#F212161C" android:orientation="vertical" android:padding="32dp" android:visibility="gone">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
+            android:text="Welches Video?" android:textColor="@color/ink" android:textSize="26sp" />
+        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="16dp">
+            <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

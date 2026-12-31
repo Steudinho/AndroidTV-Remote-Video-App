@@ -1,0 +1,108 @@
+// node tests/web/inject.test.js  – prüft inject.js und phone.js in echtem Chromium
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const assets = path.join(__dirname, '../../app/src/main/assets');
+const pages = {};
+const html = (b) => `<!doctype html><body style="margin:0;height:3000px">${b}</body>`;
+const synth = `<script>
+async function make(el, secs){ // MediaSource-freies WAV: das Videoelement spielt Audio mit exakter Dauer
+  const sr=8000,n=Math.floor(sr*secs),b=new ArrayBuffer(44+n),d=new DataView(b),w=(o,s)=>[...s].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));
+  w(0,'RIFF');d.setUint32(4,36+n,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,sr,true);d.setUint32(28,sr,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,'data');d.setUint32(40,n,true);
+  new Uint8Array(b,44).fill(128);el.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));}
+</script>`;
+pages['/iframe'] = html(`${synth}<div id=ad style="position:fixed;bottom:0;z-index:2147483647;width:100%;height:80px;background:red">AD</div>
+<video id=side muted loop autoplay width=160 height=90></video><script>make(side,12)</script>
+<div style="transform:translateX(40px);overflow:hidden;width:640px;height:360px;contain:paint"><iframe id=f allow=autoplay src="http://localhost:PORT/player" width=640 height=360 style="border:0"></iframe></div>`);
+pages['/player'] = html(`${synth}<div style="transform:scale(1);position:relative"><video id=main width=640 height=360></video><div id=over style="position:absolute;inset:0;background:lime">x</div></div><script>make(main,600)</script>`);
+pages['/preroll'] = html(`${synth}<video id=v width=640 height=360></video><script>make(v,20);window.content=()=>make(v,600)</script>`);
+pages['/lazy'] = html(`${synth}<div id=p style="width:640px;height:360px"><button class="vjs-big-play-button" style="width:90px;height:90px">▶</button></div>
+<script>document.querySelector('button').onclick=()=>{const v=document.createElement('video');v.width=640;v.height=360;p.replaceChildren(v);make(v,600).then(()=>v.play())}</script>`);
+pages['/shadow'] = html(`${synth}<x-p></x-p><script>customElements.define('x-p',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'closed'});r.innerHTML='<div style="filter:blur(0px)"><video width=640 height=360></video></div>';make(r.querySelector('video'),300)}})</script>`);
+
+const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, screen: { width: 960, height: 540 } });
+  const log = [], frames = {};
+  await ctx.exposeBinding('__native', ({ frame }, s) => { const m = JSON.parse(s); frames[m.frame] = frame; log.push(m); });
+  await ctx.addInitScript(`window.tvBridge={postMessage:s=>window.__native(s),onmessage:null};`);
+  await ctx.addInitScript(fs.readFileSync(assets + '/inject.js', 'utf8'));
+  const page = await ctx.newPage();
+  await page.goto(url);
+  const cmd = (id, c) => frames[id].evaluate((s) => window.tvBridge.onmessage({ data: s }), JSON.stringify(c));
+  const find = async (pred, what) => { for (let i = 0; i < 60; i++) { for (const m of log.slice().reverse()) { const h = pred(m); if (h) return h; } await sleep(100); } throw new Error('nicht gefunden: ' + what); };
+  const video = (min) => find((m) => m.type === 'videos' && m.videos.filter((v) => v.duration >= min).map((v) => ({ ...v, frame: m.frame }))[0], 'Video >= ' + min);
+  const state = (pred) => find((m) => m.type === 'state' && pred(m) && m, 'state');
+  return { ctx, page, log, frames, cmd, video, state };
+}
+const box = (f, sel) => f.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }, sel);
+
+const tests = {
+  async 'fremdes iframe füllt den Bildschirm, Rest ist still und unsichtbar'(b, base) {
+    const t = await open(b, base + '/iframe');
+    const v = await t.video(590);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 100, duration: 600 });
+    for (const id in t.frames) if (id !== v.frame) await t.cmd(id, { cmd: 'quiet' });
+    const s = await t.state((m) => !m.paused && m.position >= 100);
+    assert(s.position < 110);
+    await sleep(900);
+    assert.deepEqual(await box(t.page, '#f'), [0, 0, 960, 540]);
+    assert.deepEqual(await box(t.frames[v.frame], '#main'), [0, 0, 960, 540]);
+    assert.equal(await t.page.evaluate(() => document.querySelector('#side').paused), true);
+    const png = await t.page.screenshot();
+    const hex = await t.page.evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = 960; c.height = 540; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [[100, 520], [480, 270], [80, 45]].map(([a, d]) => [...x.getImageData(a, d, 1, 1).data].slice(0, 3)); }, 'data:image/png;base64,' + png.toString('base64'));
+    hex.forEach((c) => assert.deepEqual(c, [0, 0, 0], 'Werbung oder Überlagerung sichtbar: ' + c));
+    await t.cmd(v.frame, { cmd: 'release' });
+    await sleep(900);
+    assert.deepEqual((await box(t.page, '#f')).slice(2), [640, 360]);
+    await t.ctx.close();
+  },
+  async 'Position erst nach der Werbung im selben Player'(b, base) {
+    const t = await open(b, base + '/preroll');
+    const v = await t.video(15);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 200, duration: 600 });
+    assert((await t.state((m) => !m.paused)).position < 5);
+    await t.page.evaluate(() => window.content().then(() => document.querySelector('video').play()));
+    await t.state((m) => m.position >= 200 && m.duration > 590);
+    await t.ctx.close();
+  },
+  async 'Startknopf lädt das Video nach'(b, base) {
+    const t = await open(b, base + '/lazy');
+    await sleep(500);
+    await t.cmd(Object.keys(t.frames)[0], { cmd: 'clickPlay' });
+    assert.equal((await t.video(590)).playing, true);
+    await t.ctx.close();
+  },
+  async 'Video in geschlossenem Shadow DOM, Spulen und Pause'(b, base) {
+    const t = await open(b, base + '/shadow');
+    const v = await t.video(290);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 0, duration: 0 });
+    await t.cmd(v.frame, { cmd: 'seek', by: 30 });
+    await t.state((m) => m.position >= 30);
+    await t.cmd(v.frame, { cmd: 'toggle' });
+    await t.state((m) => m.paused && m.position >= 30);
+    await t.ctx.close();
+  },
+  async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {
+    const page = await b.newPage();
+    await page.goto(base + '/iframe?a=1&b=2');
+    await page.waitForFunction(() => document.querySelector('#side').readyState > 0);
+    const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{BASE}}', 'http://tv:8099').replace('{{KEY}}', 'k');
+    const out = await page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), js);
+    const u = new URL(out), d = JSON.parse(u.searchParams.get('d'));
+    assert.equal(u.searchParams.get('k'), 'k');
+    assert.equal(d.u, base + '/iframe?a=1&b=2');
+    assert.equal(Math.round(d.l), 12);
+    await page.close();
+  },
+};
+(async () => {
+  await new Promise((r) => srv.listen(0, r));
+  const base = 'http://127.0.0.1:' + srv.address().port;
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--site-per-process'] });
+  let failed = 0;
+  await Promise.all(Object.entries(tests).map(async ([n, f]) => { try { await f(b, base); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n     ' + e.message); } }));
+  await b.close(); srv.close(); process.exit(failed ? 1 : 0);
+})();

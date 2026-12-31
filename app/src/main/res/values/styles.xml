@@ -1,0 +1,14 @@
+<resources>
+    <color name="ground">#12161C</color>
+    <color name="panel">#1D232C</color>
+    <color name="ink">#F3EFE6</color>
+    <color name="soft">#A9B0BA</color>
+    <color name="lamp">#F0A93B</color>
+    <color name="lampInk">#1A1206</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">@color/lamp</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

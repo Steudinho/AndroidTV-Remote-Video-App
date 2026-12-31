@@ -1,0 +1,234 @@
+package de.tvsend
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+data class PlayState(
+    val position: Double, val duration: Double, val paused: Boolean, val waiting: Boolean,
+    val ended: Boolean, val error: Int, val drm: Boolean,
+)
+
+/** Die WebView samt Verbindung zu inject.js in allen Frames. Nur auf dem Hauptthread benutzen. */
+class Browser(
+    private val activity: Activity,
+    private val container: ViewGroup,
+    private val blocker: () -> AdBlocker?,
+    private val listener: Listener,
+) {
+    interface Listener {
+        fun onPageStarted()
+        fun onVideos(videos: List<Video>)
+        fun onState(state: PlayState)
+        fun onVideoLost()
+        fun onLoadError()
+        fun onCrashed()
+        /** Eine andere Website will übernehmen. */
+        fun onLeaveSite(url: String, byUser: Boolean)
+    }
+
+    private class Frame(val proxy: JavaScriptReplyProxy) { var videos = emptyList<Video>(); var seen = 0L }
+
+    private val frames = LinkedHashMap<String, Frame>()
+    private var selectedFrame: String? = null
+    private var adBlock = true
+    private var settled = false
+    private var allowOnce: String? = null
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    @Volatile private var pageHost = ""
+
+    var webView: WebView? = null
+        private set
+    val inFullscreen get() = customView != null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun load(url: String, useAdBlock: Boolean) {
+        destroy()
+        adBlock = useAdBlock
+        settled = false
+        pageHost = hostOf(url)
+        val web = WebView(activity)
+        webView = web
+        web.setBackgroundColor(Color.BLACK)
+        web.isFocusableInTouchMode = true
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            // Mehrere Fenster an und onCreateWindow = false: Pop-ups laufen ins Leere.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+            userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        web.webViewClient = client
+        web.webChromeClient = chrome
+        WebViewCompat.addWebMessageListener(web, "tvBridge", setOf("*")) { _, message, _, _, proxy ->
+            message.data?.let { onMessage(it, proxy) }
+        }
+        val script = activity.assets.open("inject.js").bufferedReader().readText()
+        WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
+        container.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        web.loadUrl(url)
+    }
+
+    fun openAnyway(url: String) { allowOnce = url; settled = false; webView?.loadUrl(url) }
+
+    fun videos(): List<Video> {
+        val now = System.currentTimeMillis()
+        return frames.values.filter { now - it.seen < 5000 }.flatMap { it.videos }
+    }
+
+    fun select(video: Video, hint: PlayRequest?) {
+        val target = frames[video.frame] ?: return listener.onVideoLost()
+        if (selectedFrame != null && selectedFrame != video.frame) send(frames[selectedFrame], "release")
+        selectedFrame = video.frame
+        frames.forEach { (id, f) -> if (id != video.frame) send(f, "quiet") }
+        val c = JSONObject().put("cmd", "select").put("id", video.id)
+            .put("position", hint?.position ?: 0.0).put("duration", hint?.duration ?: 0.0)
+        target.proxy.postMessage(c.toString())
+    }
+
+    fun release() { selectedFrame = null; frames.values.forEach { send(it, "release") } }
+    fun toggle() = send(frames[selectedFrame], "toggle")
+    fun play() = send(frames[selectedFrame], "play")
+    fun pause() = send(frames[selectedFrame], "pause")
+    fun seek(by: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "seek").put("by", by).toString()) }
+    fun clickPlay() = frames.values.forEach { send(it, "clickPlay") }
+
+    /** Ab jetzt gelten Wechsel zu fremden Seiten als Werbung. */
+    fun settle() { settled = true }
+
+    fun exitFullscreen() {
+        customView?.let(container::removeView)
+        customView = null
+        customCallback?.onCustomViewHidden()
+        customCallback = null
+    }
+
+    fun destroy() {
+        exitFullscreen()
+        frames.clear()
+        selectedFrame = null
+        webView?.let { container.removeView(it); it.stopLoading(); it.destroy() }
+        webView = null
+        CookieManager.getInstance().flush()
+    }
+
+    private fun send(frame: Frame?, cmd: String) { frame?.proxy?.postMessage("""{"cmd":"$cmd"}""") }
+
+    private fun onMessage(data: String, proxy: JavaScriptReplyProxy) {
+        val m = runCatching { JSONObject(data) }.getOrNull() ?: return
+        val id = m.optString("frame")
+        val frame = frames.getOrPut(id) { Frame(proxy) }
+        when (m.optString("type")) {
+            "hello" -> if (selectedFrame != null) send(frame, "quiet")
+            "videos" -> {
+                val list = m.getJSONArray("videos")
+                frame.seen = System.currentTimeMillis()
+                frame.videos = List(list.length()) { i ->
+                    val v = list.getJSONObject(i)
+                    Video(
+                        frame = id, id = v.getInt("id"), src = v.optString("src"), duration = seconds(v),
+                        area = v.optDouble("area", 0.0), muted = v.optBoolean("muted"), loop = v.optBoolean("loop"),
+                        playing = v.optBoolean("playing"), height = v.optInt("height"), signature = v.optString("signature"),
+                    )
+                }
+                listener.onVideos(videos())
+            }
+            "state" -> if (id == selectedFrame) listener.onState(
+                PlayState(
+                    m.optDouble("position", 0.0), seconds(m), m.optBoolean("paused"), m.optBoolean("waiting"),
+                    m.optBoolean("ended"), m.optInt("error"), m.optBoolean("drm"),
+                ),
+            )
+            "lost" -> if (id == selectedFrame) { selectedFrame = null; release(); listener.onVideoLost() }
+        }
+    }
+
+    private fun seconds(o: JSONObject) =
+        if (o.optString("duration") == "live") Double.POSITIVE_INFINITY else o.optDouble("duration", -1.0)
+
+    private val client = object : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!adBlock || request.isForMainFrame) return null
+            val host = request.url.host ?: return null
+            if (Sites.sameSite(host, pageHost)) return null
+            return if (blocker()?.blocks(host) == true) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) else null
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val scheme = request.url.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return true
+            if (!request.isForMainFrame) return false
+            val url = request.url.toString()
+            // Weiterleitungen gehören beim ersten Laden dazu (z. B. Kurzlinks), danach sind sie verdächtig.
+            if (!settled || url == allowOnce || Sites.sameSite(request.url.host.orEmpty(), pageHost)) return false
+            listener.onLeaveSite(url, request.hasGesture())
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            pageHost = hostOf(url)
+            frames.clear()
+            selectedFrame = null
+            listener.onPageStarted()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) { settled = true }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) listener.onLoadError()
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            destroy()
+            listener.onCrashed()
+            return true
+        }
+    }
+
+    private val chrome = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message) = false
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val drm = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (drm.isEmpty()) request.deny() else request.grant(drm.toTypedArray())
+        }
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (customView != null) { callback.onCustomViewHidden(); return }
+            customView = view
+            customCallback = callback
+            container.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        override fun onHideCustomView() = exitFullscreen()
+    }
+
+    companion object {
+        fun supported() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    }
+}

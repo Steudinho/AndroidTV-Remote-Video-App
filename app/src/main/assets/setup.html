@@ -1,0 +1,19 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kurzbefehl einrichten</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.5 -apple-system,sans-serif;max-width:36rem;margin:0 auto;padding:1.5rem 1.2rem 4rem}li{margin:.7rem 0}button{font:inherit;font-weight:600;padding:.8rem 1rem;border-radius:12px;border:0;background:#e8a33d;color:#1a1206;width:100%}textarea{width:100%;box-sizing:border-box;height:6rem;font:12px ui-monospace,monospace;border-radius:8px;margin-top:.6rem}summary{margin-top:2rem;font-weight:600}</style>
+<h1>Gekoppelt. Jetzt der Kurzbefehl.</h1>
+<p>Das machst du nur einmal.</p>
+<ol>
+<li>Kopiere das Skript:<br><button data-copy="s">Skript kopieren</button><textarea id="s" readonly>{{SCRIPT}}</textarea></li>
+<li>Erlaube Skripte: <b>Einstellungen → Apps → Kurzbefehle → Erweitert → Ausführen von Skripten erlauben</b>. Auf älteren iPhones steht „Kurzbefehle“ direkt in den Einstellungen.</li>
+<li>Öffne die App <b>Kurzbefehle</b>, tippe auf <b>+</b> und nenne den Kurzbefehl <b>An TV senden</b>.</li>
+<li>Füge die Aktion <b>JavaScript auf Webseite ausführen</b> hinzu. Lösche das Beispiel und füge das kopierte Skript ein.</li>
+<li>Füge darunter die Aktion <b>Inhalte von URL abrufen</b> hinzu. Als URL muss das <b>JavaScript-Ergebnis</b> eingetragen sein.</li>
+<li>Füge <b>Mitteilung anzeigen</b> mit <b>Inhalte der URL</b> hinzu. So siehst du, ob es geklappt hat.</li>
+<li>Tippe auf <b>ⓘ</b> und schalte <b>Im Share-Sheet anzeigen</b> ein.</li>
+</ol>
+<p>Fertig. In Safari: Video kurz starten, <b>Teilen</b>, <b>An TV senden</b>. Beim ersten Mal fragt das iPhone nach Erlaubnissen, bitte alle erlauben.</p>
+<details><summary>Variante für Google Chrome</summary>
+<p>Chrome erlaubt das Skript nicht. Lege dafür einen zweiten Kurzbefehl an, nur mit <b>Inhalte von URL abrufen</b>. Als URL fügst du diese Adresse ein und hängst direkt dahinter die Variable <b>Kurzbefehleingabe</b> an:</p>
+<button data-copy="c">Adresse kopieren</button><textarea id="c" readonly>{{CHROME}}</textarea></details>
+<script>document.querySelectorAll('button[data-copy]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.copy);t.focus();t.setSelectionRange(0,t.value.length);b.textContent=document.execCommand('copy')?'Kopiert':'Bitte Text markieren und kopieren'}})</script></html>
