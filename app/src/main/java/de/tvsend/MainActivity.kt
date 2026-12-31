@@ -51,6 +51,9 @@ class MainActivity : Activity(), Browser.Listener {
     /** In der Seitenansicht: startet der Nutzer ein Video, geht es ins Vollbild. */
     private var pickUpPlaying = false
     private var stuckSince = 0L
+    private var position = 0.0
+    private var levels = emptyList<Int>()
+    private var height = 0
     private var okHeld = false
     private var update: Update? = null
     private var updating = false
@@ -190,6 +193,8 @@ class MainActivity : Activity(), Browser.Listener {
         current = video
         browser.settle()
         browser.select(video, hint)
+        levels = emptyList()
+        height = 0
         stuckSince = 0
         setMode(Mode.PLAYING)
         showBar()
@@ -284,6 +289,7 @@ class MainActivity : Activity(), Browser.Listener {
     private fun showList() {
         val rows = v<LinearLayout>(R.id.rows)
         rows.removeAllViews()
+        v<TextView>(R.id.listTitle).text = "Welches Video?"
         ranked().take(8).forEachIndexed { i, r ->
             val running = current?.let { it.frame == r.video.frame && it.id == r.video.id } == true
             val note = if (running) "läuft gerade" else if (i == 0) "empfohlen" else ""
@@ -295,6 +301,14 @@ class MainActivity : Activity(), Browser.Listener {
             }
         }
         if (rows.childCount == 0) row(rows, "Keine Videos gefunden", "") { hideList() }
+        if (current != null && levels.size > 1) row(rows, "Qualität ändern", if (height > 0) "jetzt ${height}p" else "") { showQualities() }
+        val link = ProviderApps.youtubeLink(browser.webView?.url ?: request?.url.orEmpty(), if (current != null) position else 0.0)
+        if (link != null && packageManager.getLeanbackLaunchIntentForPackage(ProviderApps.YOUTUBE) != null) {
+            row(rows, "In der YouTube-App öffnen", "bis 4K") {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(ProviderApps.YOUTUBE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { startActivity(intent) }.onSuccess { goHome() }.onFailure { toast("Die YouTube-App lässt sich nicht öffnen.") }
+            }
+        }
         row(rows, "Webseite anzeigen", "") { showPage(null, pickUp = false) }
         val on = store.adBlock(site)
         row(rows, if (on) "Werbeblocker hier ausschalten" else "Werbeblocker hier einschalten", "lädt die Seite neu") {
@@ -304,6 +318,20 @@ class MainActivity : Activity(), Browser.Listener {
         v<View>(R.id.bar).show(false)
         v<View>(R.id.list).show(true)
         rows.getChildAt(0).requestFocus()
+    }
+
+    private fun showQualities() {
+        val rows = v<LinearLayout>(R.id.rows)
+        rows.removeAllViews()
+        v<TextView>(R.id.listTitle).text = "Welche Qualität?"
+        levels.forEach { h ->
+            row(rows, "${h}p", if (h == height) "läuft gerade" else "") {
+                browser.quality(h)
+                hideList()
+                showBar()
+            }
+        }
+        rows.getChildAt(0)?.requestFocus()
     }
 
     private fun hideList() = v<View>(R.id.list).show(false)
@@ -353,10 +381,14 @@ class MainActivity : Activity(), Browser.Listener {
         if (mode != Mode.PLAYING) return
         // Erst wenn die Position vom iPhone erreicht ist, ist sie verbraucht. Vorher kann der Player noch wechseln.
         request?.let { if (it.position > 0 && state.position >= it.position) request = it.copy(position = 0.0) }
+        position = state.position
+        levels = state.levels
+        height = state.height
         val live = state.duration == Double.POSITIVE_INFINITY
         val status = when { state.ended -> "Zu Ende"; state.paused -> "Pause"; state.waiting -> "Lädt"; else -> "" }
         v<TextView>(R.id.time).text = listOf(
-            if (live) "Livestream" else "${clock(state.position)} / ${clock(state.duration)}", status,
+            if (live) "Livestream" else "${clock(state.position)} / ${clock(state.duration)}",
+            if (state.height > 0) "${state.height}p" else "", status,
         ).filter { it.isNotEmpty() }.joinToString("     ")
         v<ProgressBar>(R.id.progress).progress = if (live || state.duration <= 0) 0 else (state.position / state.duration * 1000).toInt()
         if (state.paused || state.ended) showBar()

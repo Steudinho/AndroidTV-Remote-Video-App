@@ -19,6 +19,9 @@ Gib dem Fernseher im Router möglichst eine feste IP-Adresse. Ändert sie sich, 
 2. Starte das Video kurz in Safari und verlasse das Vollbild.
 3. Tippe auf **Teilen** und dann auf **An TV senden**.
 
+## Bildqualität
+Die App wählt möglichst die höchste Stufe, die sie anzeigen kann, meist 1080p. Die Wiedergabeleiste zeigt die aktuelle Auflösung. Bei YouTube findest du mit **▼** auch „In der YouTube-App öffnen“, dort geht bis zu 4K. Mit **▼** und „Qualität ändern“ wählst du selbst. Der Punkt erscheint nur, wenn der Player seine Stufen verrät.
+
 ## Kopiergeschützte Videos
 Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die Freigabe auf dem iPhone gilt deshalb nicht für den Fernseher, dein Konto aber schon:
 - Ist die TV-App des Anbieters installiert (z. B. Netflix, Disney+, Prime Video), öffnet „An TV senden“ das Video dort. Melde dich in dieser App einmal an.

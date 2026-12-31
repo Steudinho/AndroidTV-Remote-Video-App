@@ -24,7 +24,7 @@ import org.json.JSONObject
 
 data class PlayState(
     val position: Double, val duration: Double, val paused: Boolean, val waiting: Boolean,
-    val ended: Boolean, val error: Int, val drm: Boolean,
+    val ended: Boolean, val error: Int, val drm: Boolean, val height: Int, val levels: List<Int>,
 )
 
 /** Die WebView samt Verbindung zu inject.js in allen Frames. Nur auf dem Hauptthread benutzen. */
@@ -124,6 +124,7 @@ class Browser(
     fun play() = send(frames[selectedFrame], "play")
     fun pause() = send(frames[selectedFrame], "pause")
     fun seek(by: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "seek").put("by", by).toString()) }
+    fun quality(height: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "quality").put("height", height).toString()) }
     fun clickPlay() = frames.values.forEach { send(it, "clickPlay") }
 
     /** Ab jetzt gelten Wechsel zu fremden Seiten als Werbung. */
@@ -171,7 +172,8 @@ class Browser(
             "state" -> if (id == selectedFrame) listener.onState(
                 PlayState(
                     m.optDouble("position", 0.0), seconds(m), m.optBoolean("paused"), m.optBoolean("waiting"),
-                    m.optBoolean("ended"), m.optInt("error"), m.optBoolean("drm"),
+                    m.optBoolean("ended"), m.optInt("error"), m.optBoolean("drm"), m.optInt("height"),
+                    m.optJSONArray("levels")?.let { a -> List(a.length()) { a.optInt(it) } }.orEmpty(),
                 ),
             )
             "lost" -> if (id == selectedFrame) { selectedFrame = null; release(); listener.onVideoLost() }

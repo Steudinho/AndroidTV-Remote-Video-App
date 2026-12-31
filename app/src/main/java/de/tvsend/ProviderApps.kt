@@ -21,6 +21,15 @@ object ProviderApps {
     private val appleTv = Provider("Apple TV", listOf("com.apple.atve.androidtv.appletv"))
     private val rtl = Provider("RTL+", listOf("de.rtli.tvnow"))
 
+    const val YOUTUBE = "com.google.android.youtube.tv"
+
+    /** Link für die YouTube-App an der aktuellen Stelle oder null, wenn die Seite kein YouTube-Video ist. */
+    fun youtubeLink(url: String, position: Double): String? {
+        if (Sites.siteOf(hostOf(url)) !in setOf("youtube.com", "youtu.be")) return null
+        val id = Regex("(?:[?&]v=|youtu\\.be/|/shorts/|/live/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1) ?: return null
+        return "https://www.youtube.com/watch?v=$id" + if (position >= 1) "&t=${position.toInt()}s" else ""
+    }
+
     fun forUrl(url: String): Provider? {
         val host = hostOf(url)
         val site = Sites.siteOf(host)

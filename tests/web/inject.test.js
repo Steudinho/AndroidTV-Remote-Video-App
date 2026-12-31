@@ -20,6 +20,21 @@ pages['/lazy'] = html(`${synth}<div id=p style="width:640px;height:360px"><butto
 <script>document.querySelector('button').onclick=()=>{const v=document.createElement('video');v.width=640;v.height=360;p.replaceChildren(v);make(v,600).then(()=>v.play())}</script>`);
 pages['/shadow'] = html(`${synth}<x-p></x-p><script>customElements.define('x-p',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'closed'});r.innerHTML='<div style="filter:blur(0px)"><video width=640 height=360></video></div>';make(r.querySelector('video'),300)}})</script>`);
 
+pages['/yt'] = html(`${synth}<div id=movie_player><video id=v width=640 height=360></video></div><script>make(v,600);
+movie_player.getAvailableQualityLevels=()=>['hd2160','hd1440','hd1080','hd720','large','medium','auto'];movie_player.setPlaybackQualityRange=(a)=>{window.q=a}</script>`);
+pages['/menu'] = html(`${synth}<div><video id=v width=640 height=360></video><a href="/download">1080p</a><ul><li><span>1080p</span></li><li>720p HD</li><li>360p</li></ul></div><script>make(v,600);
+document.querySelectorAll('li').forEach(l=>l.onclick=()=>{window.q=l.textContent;make(v,600)})</script>`);
+pages['/master.m3u8'] = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="a.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360
+360.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720
+720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=1920x1080
+1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4,RESOLUTION=3840x2160
+2160.m3u8
+`;
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -83,6 +98,44 @@ const tests = {
     await t.state((m) => m.position >= 30);
     await t.cmd(v.frame, { cmd: 'toggle' });
     await t.state((m) => m.paused && m.position >= 30);
+    await t.ctx.close();
+  },
+  async 'YouTube bekommt 1080p auf einem 1080p-Bildschirm'(b, base) {
+    const t = await open(b, base + '/yt');
+    const v = await t.video(590);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 0, duration: 0 });
+    await t.page.waitForFunction(() => window.q, null, { timeout: 8000 });
+    assert.equal(await t.page.evaluate(() => window.q), 'hd1080');
+    assert.deepEqual((await t.state((m) => m.levels.length)).levels, [2160, 1440, 1080, 720, 480, 360]);
+    await t.cmd(v.frame, { cmd: 'quality', height: 2160 });
+    await sleep(1600);
+    assert.equal(await t.page.evaluate(() => window.q), 'hd2160', 'Wahl des Nutzers muss bleiben');
+    await t.ctx.close();
+  },
+  async 'Qualitätsmenü: beste Stufe, kein Download-Link, Position bleibt'(b, base) {
+    const t = await open(b, base + '/menu');
+    const v = await t.video(590);
+    await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 100, duration: 600 });
+    await t.page.waitForFunction(() => window.q, null, { timeout: 8000 });
+    assert.equal(await t.page.evaluate(() => window.q), '1080p');
+    assert.equal(new URL(t.page.url()).pathname, '/menu');
+    await t.page.waitForFunction(() => { const v = document.querySelector('video'); return v.currentTime >= 100 && !v.paused; }, null, { timeout: 8000 });
+    await sleep(3500);
+    assert(await t.page.evaluate(() => document.querySelector('video').currentTime >= 100));
+    await t.cmd(v.frame, { cmd: 'quality', height: 360 });
+    await sleep(300);
+    assert.equal(await t.page.evaluate(() => window.q), '360p');
+    await t.ctx.close();
+  },
+  async 'HLS-Übersicht ohne kleine und zu große Stufen'(b, base) {
+    const t = await open(b, base + '/yt');
+    const out = await t.page.evaluate(async () => {
+      const x = new XMLHttpRequest(); x.open('GET', '/master.m3u8');
+      await new Promise((r) => { x.onload = r; x.send(); });
+      return [x.responseText, x.response, await (await fetch('/master.m3u8')).text()];
+    });
+    out.forEach((s) => assert.deepEqual(s.match(/^\w+\.m3u8$/gm), ['720.m3u8', '1080.m3u8']));
+    assert(out[0].includes('TYPE=AUDIO'));
     await t.ctx.close();
   },
   async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {

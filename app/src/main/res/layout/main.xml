@@ -45,12 +45,12 @@
         <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
             android:layout_height="6dp" android:layout_marginVertical="10dp" android:max="1000" android:progressDrawable="@drawable/progress" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="OK  Pause     ◀ ▶  Spulen     ▼  Anderes Video     Zurück  Beenden" android:textColor="@color/soft" android:textSize="14sp" />
+            android:text="OK  Pause     ◀ ▶  Spulen     ▼  Video und Qualität     Zurück  Beenden" android:textColor="@color/soft" android:textSize="14sp" />
     </LinearLayout>
 
     <LinearLayout android:id="@+id/list" android:layout_width="420dp" android:layout_height="match_parent" android:layout_gravity="end"
         android:background="#F212161C" android:orientation="vertical" android:padding="32dp" android:visibility="gone">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
+        <TextView android:id="@+id/listTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
             android:text="Welches Video?" android:textColor="@color/ink" android:textSize="26sp" />
         <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="16dp">
             <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />

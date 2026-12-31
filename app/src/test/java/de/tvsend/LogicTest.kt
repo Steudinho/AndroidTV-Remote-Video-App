@@ -59,6 +59,13 @@ class LogicTest {
         assertNull(ProviderApps.forUrl("https://example.org/netflix.com"))
     }
 
+    @Test fun youtubeLinks() {
+        assertEquals("https://www.youtube.com/watch?v=abcdefghi_1&t=75s", ProviderApps.youtubeLink("https://m.youtube.com/watch?app=x&v=abcdefghi_1", 75.4))
+        assertEquals("https://www.youtube.com/watch?v=abcdefghi_1", ProviderApps.youtubeLink("https://youtu.be/abcdefghi_1?si=1", 0.0))
+        assertNull(ProviderApps.youtubeLink("https://m.youtube.com/", 0.0))
+        assertNull(ProviderApps.youtubeLink("https://example.org/watch?v=abcdefghi_1", 0.0))
+    }
+
     private fun release(tag: String, assets: String) = """{"tag_name":"$tag","assets":[$assets]}"""
 
     @Test fun updates() {

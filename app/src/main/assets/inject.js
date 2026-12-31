@@ -19,6 +19,127 @@
     return root;
   };
 
+  // ---- Qualität: so hoch, wie der Bildschirm sie zeigen kann ----
+  function target() { return Math.max(1080, Math.round(Math.min(screen.width, screen.height) * devicePixelRatio)); }
+
+  function bestHeight(heights) {
+    var fits = heights.filter(function (h) { return h <= target(); });
+    return fits.length ? Math.max.apply(null, fits) : Math.min.apply(null, heights);
+  }
+
+  // HLS: Aus der Übersicht aller Stufen die kleinen streichen. Ab 720p darf der Player weiter selbst wählen.
+  function filterPlaylist(text) {
+    if (typeof text !== 'string' || text.slice(0, 7) !== '#EXTM3U' || text.indexOf('#EXT-X-STREAM-INF') < 0) return text;
+    var lines = text.split('\n'), heights = [];
+    function heightOf(line) {
+      var m = /RESOLUTION=(\d+)x(\d+)/.exec(line);
+      return m ? Math.min(+m[1], +m[2]) : 0;
+    }
+    lines.forEach(function (l) { if (l.indexOf('#EXT-X-STREAM-INF') === 0 && heightOf(l)) heights.push(heightOf(l)); });
+    if (heights.length < 2) return text;
+    var best = bestHeight(heights), least = Math.min(best, 700), out = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf('#EXT-X-STREAM-INF') === 0) {
+        var h = heightOf(lines[i]);
+        if (h < least || h > best) {
+          do { i++; } while (i < lines.length && (!lines[i].trim() || lines[i][0] === '#'));
+          continue;
+        }
+      }
+      out.push(lines[i]);
+    }
+    return out.join('\n');
+  }
+
+  ['responseText', 'response'].forEach(function (name) {
+    var d = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, name);
+    Object.defineProperty(XMLHttpRequest.prototype, name, {
+      configurable: true, enumerable: d.enumerable, get: function () { return filterPlaylist(d.get.call(this)); }
+    });
+  });
+  var responseText = Response.prototype.text;
+  Response.prototype.text = function () { return responseText.call(this).then(filterPlaylist); };
+
+  var levelCache = [], ticks = 0;
+  var quality = null;            // { tries, menu, stalls, cap } für das ausgewählte Video
+  var YT = { highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144 };
+
+  function shortSide(v) { return Math.min(v.videoWidth, v.videoHeight); }
+
+  function youtube() {
+    var p = document.getElementById('movie_player');
+    return p && p.setPlaybackQualityRange && p.getAvailableQualityLevels ? p : null;
+  }
+
+  function raiseQuality() {
+    var v = selected;
+    if (!quality || !v || v.readyState < 2 || v.paused || quality.tries >= 6) return;
+    quality.tries++;
+    var p = youtube();
+    if (p) {
+      var levels = p.getAvailableQualityLevels().filter(function (l) { return YT[l] && YT[l] <= quality.cap; });
+      if (!levels.length) return;
+      var best = bestHeight(levels.map(function (l) { return YT[l]; }));
+      var name = levels.filter(function (l) { return YT[l] === best; })[0];
+      p.setPlaybackQualityRange(name, name);
+      return;
+    }
+    if (!quality.menu && quality.tries >= 3) { quality.menu = true; clickQualityMenu(v); }
+  }
+
+  // Viele Player haben ein Menü mit „1080p“, „720p“ usw. Gesucht wird im nächsten Umfeld des Videos.
+  function menuLevels(v) {
+    for (var box = v.parentElement, i = 0; box && box !== document.body && i < 6; box = box.parentElement, i++) {
+      var found = {};
+      box.querySelectorAll('li,button,a,div,span,[role^="menuitem"]').forEach(function (e) {
+        if (e.childElementCount > 3) return;
+        var m = /^\s*(2160|1440|1080|720|480|360|240)\s*p?(?:60)?\s*(?:HD|FHD|4K)?\s*$/i.exec(e.textContent);
+        if (!m) return;
+        var link = e.closest('a[href]');
+        if (link && !/^(#|javascript:)/i.test(link.getAttribute('href'))) return;
+        found[m[1]] = e;   // Das innerste Element kommt zuletzt.
+      });
+      if (Object.keys(found).length > 1) return found;
+    }
+    return {};
+  }
+
+  function levels() {
+    if (!selected) return [];
+    var p = youtube();
+    var list = p ? p.getAvailableQualityLevels().map(function (l) { return YT[l]; }).filter(Boolean)
+      : Object.keys(menuLevels(selected)).map(Number);
+    return list.sort(function (a, b) { return b - a; });
+  }
+
+  function chooseMenu(height) {
+    var item = menuLevels(selected)[height];
+    if (!item) return;
+    var at = selected.currentTime, length = selected.duration;
+    item.click();
+    setTimeout(function () {
+      if (!selected) return;
+      if (selected.currentTime < at - 5 && !pending) pending = { position: at, duration: length };
+      play(selected);
+    }, 2500);
+  }
+
+  function clickQualityMenu(v) {
+    var heights = levels();
+    if (heights.length < 2) return;
+    var best = bestHeight(heights);
+    if (best > shortSide(v) + 40) chooseMenu(best);
+  }
+
+  // Kommt das Internet nicht hinterher, auf YouTube eine Stufe zurück. Andere Player regeln das selbst.
+  document.addEventListener('waiting', function (e) {
+    var p = youtube(), now = Date.now();
+    if (!p || !quality || quality.manual || e.target !== selected || selected.seeking) return;
+    quality.stalls = quality.stalls.filter(function (t) { return now - t < 60000; }).concat(now);
+    if (quality.stalls.length < 4 || shortSide(selected) <= 360) return;
+    quality = { tries: 0, menu: true, stalls: [], cap: shortSide(selected) - 1 };
+  }, true);
+
   function send(message) {
     message.frame = frame;
     bridge.postMessage(JSON.stringify(message));
@@ -55,7 +176,7 @@
     return {
       id: ids.get(v), src: v.currentSrc, duration: finite(v.duration), area: area,
       muted: v.muted || v.volume === 0, loop: v.loop, playing: !v.paused && !v.ended,
-      height: v.videoHeight, signature: signature(v)
+      height: shortSide(v), signature: signature(v)
     };
   }
 
@@ -173,7 +294,11 @@
       pending = c.position > 0 ? { position: c.position, duration: c.duration } : null;
       pauseOthers();
       v.controls = false; v.muted = false; v.volume = 1;
+      levelCache = []; ticks = 0;
+      quality = { tries: 0, menu: false, stalls: [], cap: Infinity };
       expand(v); trySeek(); play(v); state();
+      // Player, die sich nach ihrer Größe richten, sollen das Vollbild bemerken.
+      setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 300);
     },
     quiet: function () { quiet = true; if (selected) { selected = null; } pauseOthers(); },
     release: function () { selected = null; pending = null; quiet = false; collapse(); },
@@ -187,6 +312,14 @@
       selected.currentTime = Math.max(0, Math.min(end, selected.currentTime + c.by));
       state();
     },
+    quality: function (c) {
+      if (!selected || !quality) return;
+      quality.tries = 99;   // Ab jetzt gilt die Wahl des Nutzers.
+      quality.manual = true;
+      var p = youtube();
+      if (!p) return chooseMenu(c.height);
+      for (var name in YT) if (YT[name] === c.height) p.setPlaybackQualityRange(name, name);
+    },
     clickPlay: clickPlay
   };
 
@@ -199,7 +332,7 @@
     var v = selected;
     send({
       type: 'state', position: v.currentTime || 0, duration: finite(v.duration), paused: v.paused,
-      waiting: v.readyState < 3 && !v.paused, ended: v.ended, error: v.error ? v.error.code : 0, drm: drm
+      levels: levelCache, height: shortSide(v), waiting: v.readyState < 3 && !v.paused, ended: v.ended, error: v.error ? v.error.code : 0, drm: drm
     });
   }
 
@@ -211,6 +344,8 @@
       } else {
         expand(selected);
         trySeek();
+        raiseQuality();
+        if (ticks++ % 6 === 0) levelCache = levels();
         state();
       }
     } else if (expanded) {
