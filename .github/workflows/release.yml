@@ -21,7 +21,7 @@ jobs:
           export TVSEND_KEYSTORE="$RUNNER_TEMP/key.jks"
           V="${GITHUB_REF_NAME#v}"
           ./gradlew testDebugUnitTest assembleRelease -PappVersion="$V" -PgithubRepo="$GITHUB_REPOSITORY"
-          cp app/build/outputs/apk/release/app-release.apk "an-tv-senden-$V.apk"
+          cp app/build/outputs/apk/release/app-release.apk an-tv-senden.apk
       - name: Release anlegen
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" an-tv-senden-*.apk --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" an-tv-senden.apk --title "$GITHUB_REF_NAME" --generate-notes
