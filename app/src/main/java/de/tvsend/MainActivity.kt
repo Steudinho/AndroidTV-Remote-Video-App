@@ -30,7 +30,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlin.concurrent.thread
 
-class MainActivity : Activity(), Browser.Listener {
+class MainActivity : Activity(), Browser.Listener, DirectPlayer.Listener {
     private enum class Mode { HOME, SETTINGS, LOADING, PLAYING, PAGE }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -53,10 +53,17 @@ class MainActivity : Activity(), Browser.Listener {
     /** Über der Seite liegt eine Abfrage. Sobald der Nutzer sie erledigt hat, geht die Suche weiter. */
     private var gate = false
     private var awaitingGate = false
+    private var human = false
     private var stuckSince = 0L
     private val spent = HashSet<String>()
-    private var attempt = 0
+    private val ways = ArrayDeque<Way>()
+    private var way: Way? = null
+    /** Spielt gerade die Videoadresse vom iPhone, ohne Webseite. */
+    private var direct: DirectPlayer? = null
     private var endedSince = 0L
+    private var playSince = 0L
+    /** Wie oft die App nachgeholfen hat, seit das Video gewählt ist. 9: es lief schon. */
+    private var kicks = 0
     /** Von Hand gewählt: dann bleibt es dabei, auch wenn es kurz ist. */
     private var chosenByUser = false
     private var position = 0.0
@@ -90,6 +97,7 @@ class MainActivity : Activity(), Browser.Listener {
     override fun onStop() {
         super.onStop()
         ui.removeCallbacks(ticker)
+        direct?.pause()
         browser.pause()
         browser.webView?.onPause()
         server?.stop()
@@ -102,6 +110,7 @@ class MainActivity : Activity(), Browser.Listener {
     }
 
     override fun onDestroy() {
+        stopDirect()
         browser.destroy()
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -119,25 +128,20 @@ class MainActivity : Activity(), Browser.Listener {
 
     // ---- Ablauf ----
 
-    internal fun open(r: PlayRequest) {
+    internal fun open(r: PlayRequest, useDirect: Boolean = true) {
         if (isFinishing) return
         store.used = true
         if (openInProviderApp(r.url)) return
-        if (!Browser.supported()) {
-            return showHome("Bitte „Android System WebView“ aktualisieren", "Die Version auf diesem Fernseher ist zu alt. Du findest das Update im Play Store.")
-        }
+        stopDirect()
+        browser.destroy()
         request = r
         site = Sites.siteOf(hostOf(r.url))
         current = null
-        setMode(Mode.LOADING)
-        v<TextView>(R.id.loadingText).text = "Suche das Video auf $site"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        gate = false
-        awaitingGate = false
-        spent.clear()
-        resetSearch()
-        attempt = 0
-        browser.load(r.url, store.adBlock(site), store.desktop(site))
+        if (!useDirect || r.directUrls().isEmpty()) return openPage(r)
+        setMode(Mode.LOADING)
+        v<TextView>(R.id.loadingText).text = "Öffne das Video von $site"
+        direct = DirectPlayer(this, v(R.id.web), r, this)
     }
 
     private fun openInProviderApp(url: String): Boolean {
@@ -172,7 +176,7 @@ class MainActivity : Activity(), Browser.Listener {
         private var lastAddress = ""
         override fun run() {
             when (mode) {
-                Mode.LOADING -> search()
+                Mode.LOADING -> if (direct == null) search()
                 Mode.HOME, Mode.SETTINGS -> address().let { if (it != lastAddress) { lastAddress = it; refresh() } }
                 else -> {}
             }
@@ -198,7 +202,21 @@ class MainActivity : Activity(), Browser.Listener {
         candidate = winner
         val asking = gate || hostOf(browser.webView?.url).startsWith("consent.")
         if (winner == null && asking && browser.finished && elapsed > 4000) {
-            showPage("Die Seite fragt zuerst etwas, zum Beispiel Alter oder Cookies. Bestätige es mit dem Zeiger, danach sucht die App weiter.", pickUp = true)
+            if (human && way?.referer == null) {
+                // Der eingebettete Player vom iPhone braucht die geprüfte Seite nicht.
+                val embed = ways.firstOrNull { it.referer != null }
+                if (embed != null) {
+                    ways.remove(embed)
+                    ways.addFirst(Way(request!!.url, store.adBlock(site), store.desktop(site), "Zurück zu $site"))
+                    store.setPlain(site)
+                    return load(embed)
+                }
+                if (!store.plain(site)) {
+                    store.setPlain(site)
+                    return load(Way(request!!.url, store.adBlock(site), false, "Lade $site für die Prüfung neu"))
+                }
+            }
+            showPage("Die Seite fragt zuerst etwas, zum Beispiel Alter, Cookies oder „Ich bin ein Mensch“. Bestätige es mit dem Zeiger, danach sucht die App weiter.", pickUp = true)
             awaitingGate = true
             return
         }
@@ -209,8 +227,14 @@ class MainActivity : Activity(), Browser.Listener {
         }
         // Langsame Fernseher und schwere Seiten: Die Frist läuft erst, wenn die Seite geladen ist.
         if (elapsed < 60_000 && (!browser.finished || System.currentTimeMillis() - finishedAt < 13_000)) return
+        // Läuft gerade Werbung, kommt das eigentliche Video erst danach.
+        if (elapsed < 90_000 && ranked.none { !it.video.isShort && !it.video.linked && it.video.playing } &&
+            ranked.any { it.video.isShort && it.video.playing && !it.video.loop && !it.video.linked && it.video.area > 0.05 }) {
+            v<TextView>(R.id.loadingText).text = "Warte auf das Ende der Werbung"
+            return
+        }
         val last = Ranker.clearWinner(ranked, lastChance = true)
-        if (last == null && ranked.isEmpty() && spent.isEmpty() && tryAnotherWay()) return
+        if (last == null && ranked.none { !it.video.linked } && spent.isEmpty() && tryAnotherWay()) return
         when {
             last != null -> play(last)
             ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
@@ -219,37 +243,84 @@ class MainActivity : Activity(), Browser.Listener {
         }
     }
 
-    /** Nichts gefunden: erst ohne Werbeblocker, dann als Computer- statt Mobilversion (oder umgekehrt). */
+    private class Way(val url: String, val adBlock: Boolean, val desktop: Boolean, val text: String, val referer: String? = null)
+
+    /** Weitere Versuche, falls auf der Seite kein Video zu finden ist. */
+    private fun otherWays(r: PlayRequest): List<Way> {
+        val block = store.adBlock(site)
+        val desktop = store.desktop(site)
+        return listOfNotNull(
+            r.embed?.let { Way(it, block, desktop, "Öffne den eingebetteten Player", DirectPlayer.originOf(r.url)) },
+            if (block) Way(r.url, false, desktop, "Nächster Versuch ohne Werbeblocker") else null,
+            if (store.plain(site)) null else Way(r.url, block, !desktop, "Letzter Versuch mit der ${if (desktop) "Mobil" else "Computer"}-Version"),
+        )
+    }
+
     private fun tryAnotherWay(): Boolean {
-        val url = request?.url ?: return false
-        if (attempt == 0 && browser.adBlock && browser.hasBlocked()) {
-            attempt = 1
-            v<TextView>(R.id.loadingText).text = "Zweiter Versuch ohne Werbeblocker"
-            resetSearch()
-            browser.load(url, false, browser.desktop)
+        while (true) {
+            val way = ways.removeFirstOrNull() ?: return false
+            if (!way.adBlock && browser.adBlock && !browser.hasBlocked()) continue
+            load(way)
             return true
         }
-        if (attempt < 2) {
-            attempt = 2
-            val desktop = !browser.desktop
-            v<TextView>(R.id.loadingText).text = "Letzter Versuch mit der ${if (desktop) "Computer" else "Mobil"}-Version"
-            resetSearch()
-            browser.load(url, store.adBlock(site), desktop)
-            return true
+    }
+
+    private fun load(way: Way) {
+        this.way = way
+        v<TextView>(R.id.loadingText).text = way.text
+        gate = false
+        resetSearch()
+        human = false
+        browser.load(way.url, way.adBlock, way.desktop && !store.plain(site), way.referer, store.plain(site))
+    }
+
+    /** Die Webseite laden und das Video dort suchen. */
+    private fun openPage(r: PlayRequest) {
+        stopDirect()
+        if (!Browser.supported()) {
+            return showHome("Bitte „Android System WebView“ aktualisieren", "Die Version auf diesem Fernseher ist zu alt. Du findest das Update im Play Store.")
         }
-        return false
+        current = null
+        awaitingGate = false
+        spent.clear()
+        setMode(Mode.LOADING)
+        ways.clear()
+        ways += otherWays(r)
+        load(Way(r.url, store.adBlock(site), store.desktop(site), "Suche das Video auf $site"))
+    }
+
+    private fun stopDirect() {
+        direct?.release()
+        direct = null
+    }
+
+    override fun onDirectReady() {
+        levels = emptyList()
+        height = 0
+        stuckSince = 0
+        setMode(Mode.PLAYING)
+        showBar()
+    }
+
+    override fun onDirectState(state: PlayState) = onState(state)
+
+    override fun onDirectFailed() {
+        direct = null
+        request?.let(::openPage)
     }
 
     private fun play(video: Video, byUser: Boolean = false) {
         chosenByUser = byUser
         val hint = request?.takeIf { it.position > 0 }
         current = video
-        if (attempt > 0 && !video.isShort) {
+        way?.takeIf { it.referer == null && !video.isShort }?.let {
             // Dieser Weg hat funktioniert. Beim nächsten Mal gleich so laden.
-            store.setAdBlock(site, browser.adBlock)
-            store.setDesktop(site, browser.desktop)
+            store.setAdBlock(site, it.adBlock)
+            store.setDesktop(site, it.desktop)
         }
         browser.settle()
+        playSince = System.currentTimeMillis()
+        kicks = 0
         browser.select(video, hint)
         levels = emptyList()
         height = 0
@@ -283,6 +354,7 @@ class MainActivity : Activity(), Browser.Listener {
     private fun View.show(on: Boolean) { visibility = if (on) View.VISIBLE else View.GONE }
 
     private fun goHome(title: String = "Bereit", message: String? = null) {
+        stopDirect()
         browser.destroy()
         request = null
         current = null
@@ -415,8 +487,10 @@ class MainActivity : Activity(), Browser.Listener {
                 play(r.video, byUser = true)
             }
         }
-        if (rows.childCount == 0) row(rows, "Keine Videos gefunden", "") { hideList() }
-        if (current != null && levels.size > 1) row(rows, "Qualität ändern", if (height > 0) "jetzt ${height}p" else "") { showQualities() }
+        if (direct != null) {
+            row(rows, "Dieses Video", "läuft gerade") { hideList() }
+        } else if (rows.childCount == 0) row(rows, "Keine Videos gefunden", "") { hideList() }
+        if ((current != null || direct != null) && levels.size > 1) row(rows, "Qualität ändern", if (height > 0) "jetzt ${height}p" else "") { showQualities() }
         val link = ProviderApps.youtubeLink(browser.webView?.url ?: request?.url.orEmpty(), if (current != null) position else 0.0)
         if (link != null && packageManager.getLeanbackLaunchIntentForPackage(ProviderApps.YOUTUBE) != null) {
             row(rows, "In der YouTube-App öffnen", "bis 4K") {
@@ -424,16 +498,23 @@ class MainActivity : Activity(), Browser.Listener {
                 runCatching { startActivity(intent) }.onSuccess { goHome() }.onFailure { toast("Die YouTube-App lässt sich nicht öffnen.") }
             }
         }
+        if (direct != null) {
+            row(rows, "Falsches Video? Webseite öffnen", "sucht das Video dort") { request?.let(::openPage) }
+            v<View>(R.id.bar).show(false)
+            v<View>(R.id.list).show(true)
+            rows.getChildAt(0).requestFocus()
+            return
+        }
         row(rows, "Webseite anzeigen", "") { showPage(null, pickUp = false) }
         val on = store.adBlock(site)
         row(rows, if (on) "Werbeblocker hier ausschalten" else "Werbeblocker hier einschalten", "lädt die Seite neu") {
             store.setAdBlock(site, !on)
-            open(PlayRequest(browser.webView?.url ?: request?.url ?: return@row))
+            open(PlayRequest(browser.webView?.url ?: request?.url ?: return@row), useDirect = false)
         }
         val desktop = browser.desktop
         row(rows, if (desktop) "Mobile Version laden" else "Computer-Version laden", "lädt die Seite neu") {
             store.setDesktop(site, !desktop)
-            open(request ?: return@row)
+            open(request ?: return@row, useDirect = false)
         }
         row(rows, "Technische Details", "hilft bei der Fehlersuche") {
             browser.diagnose { text ->
@@ -451,7 +532,7 @@ class MainActivity : Activity(), Browser.Listener {
         v<TextView>(R.id.listTitle).text = "Welche Qualität?"
         levels.forEach { h ->
             row(rows, "${h}p", if (h == height) "läuft gerade" else "") {
-                browser.quality(h)
+                direct?.quality(h) ?: browser.quality(h)
                 hideList()
                 showBar()
             }
@@ -501,8 +582,9 @@ class MainActivity : Activity(), Browser.Listener {
 
     override fun onPageFinished() { finishedAt = System.currentTimeMillis() }
 
-    override fun onGate(on: Boolean) {
+    override fun onGate(on: Boolean, human: Boolean) {
         gate = on
+        this.human = human
         if (on || !awaitingGate || mode != Mode.PAGE) return
         awaitingGate = false
         finishedAt = System.currentTimeMillis()
@@ -512,7 +594,7 @@ class MainActivity : Activity(), Browser.Listener {
 
     override fun onVideos(videos: List<Video>) {
         if (mode != Mode.PAGE || !pickUpPlaying || v<View>(R.id.list).visibility == View.VISIBLE) return
-        videos.filter { it.playing && it.area > 0.1 && (!it.muted || it.duration >= 60) }.maxByOrNull { it.area }?.let { play(it) }
+        videos.filter { it.playing && !it.linked && !it.isShort && it.area > 0.1 && (!it.muted || it.duration >= 60) }.maxByOrNull { it.area }?.let { play(it) }
     }
 
     override fun onState(state: PlayState) {
@@ -534,12 +616,17 @@ class MainActivity : Activity(), Browser.Listener {
         val now = System.currentTimeMillis()
         if (!state.waiting) stuckSince = 0 else if (stuckSince == 0L) stuckSince = now
         val stuck = stuckSince != 0L && now - stuckSince > 25_000
+        if (direct == null) {
+            if (!state.paused && !state.waiting) kicks = 9
+            else if ((kicks == 0 && now - playSince > 3000) || (kicks == 1 && now - playSince > 7000)) browser.kick(buttons = kicks++ == 1)
+        }
         if (leaveShortClip(state, now)) return
         if (state.error == 0 && !stuck) return
         if (state.drm) {
             val provider = request?.let { ProviderApps.forUrl(it.url) }?.name ?: "des Anbieters"
             return goHome("Kopiergeschützt", "Der Anbieter gibt das Video für diesen Fernseher nur in seiner App frei. Installiere die App $provider aus dem Play Store und sende das Video noch einmal.")
         }
+        if (direct != null) { request?.let(::openPage); return }
         showPage(
             if (stuck) "Das Video lädt nicht weiter. Hier ist die Seite." else "Der Fernseher kann dieses Video nicht abspielen. Hier ist die Seite.",
             pickUp = false,
@@ -619,12 +706,12 @@ class MainActivity : Activity(), Browser.Listener {
         val step = if (e.repeatCount > 8) 60 else if (e.repeatCount > 0) 30 else 10
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE ->
-                if (down && e.repeatCount == 0) browser.toggle()
-            KeyEvent.KEYCODE_MEDIA_PLAY -> if (down) browser.play()
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (down) browser.pause()
+                if (down && e.repeatCount == 0) direct?.toggle() ?: browser.toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (down) direct?.play() ?: browser.play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (down) direct?.pause() ?: browser.pause()
             KeyEvent.KEYCODE_MEDIA_STOP -> if (down) { goHome(); return true }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) browser.seek(-step)
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) browser.seek(step)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) direct?.seek(-step) ?: browser.seek(-step)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) direct?.seek(step) ?: browser.seek(step)
             KeyEvent.KEYCODE_DPAD_UP -> {}
             KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) showList(); return true }
             else -> return false

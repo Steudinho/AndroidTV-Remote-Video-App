@@ -15,8 +15,12 @@ object Ranker {
         val first = ranked.firstOrNull() ?: return null
         val lead = first.score - (ranked.getOrNull(1)?.score ?: Double.NEGATIVE_INFINITY)
         if (first.score >= MIN_SCORE && lead >= MIN_LEAD) return first.video
-        if (lastChance && ranked.size == 1 && first.video.area >= 0.1) return first.video
-        return null
+        if (!lastChance) return null
+        // Das mit Abstand größte Video ist das Hauptvideo, auch wenn seine Länge noch unbekannt ist.
+        val own = ranked.map { it.video }.filter { !it.linked }.sortedByDescending { it.area }
+        val main = own.firstOrNull { !it.isShort } ?: own.singleOrNull() ?: return null
+        val next = own.filter { it !== main && !it.isShort }.maxOfOrNull { it.area } ?: 0.0
+        return main.takeIf { it.area >= 0.1 && it.area >= next * 2 }
     }
 
     fun matchesHint(v: Video, hint: PlayRequest?): Boolean {
@@ -42,6 +46,7 @@ object Ranker {
         s += v.area.coerceIn(0.0, 1.0) * 40
         if (v.area < 0.05) s -= 20
         if (v.muted && v.loop) s -= 30
+        if (v.linked) s -= 60
         if (v.playing) s += if (v.muted) -5 else 15
         return s
     }

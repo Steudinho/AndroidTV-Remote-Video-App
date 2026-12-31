@@ -16,6 +16,10 @@ class Store(context: Context) {
     fun player(site: String): String? = prefs.getString("player:$site", null)
     fun rememberPlayer(site: String, signature: String) = prefs.edit().putString("player:$site", signature).apply()
 
+    /** Seite mit einer Prüfung „Ich bin ein Mensch“: mit unveränderter Browserkennung laden. */
+    fun plain(site: String) = prefs.getBoolean("plain:$site", false)
+    fun setPlain(site: String) = prefs.edit().putBoolean("plain:$site", true).apply()
+
     fun desktop(site: String) = prefs.getBoolean("desktop:$site", site == "youtube.com" || site == "youtu.be")
     fun setDesktop(site: String, on: Boolean) = prefs.edit().putBoolean("desktop:$site", on).apply()
 

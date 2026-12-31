@@ -43,7 +43,7 @@ class Browser(
         fun onState(state: PlayState)
         fun onVideoLost()
         /** Eine Abfrage liegt über der Seite oder ist verschwunden. */
-        fun onGate(on: Boolean)
+        fun onGate(on: Boolean, human: Boolean)
         fun onLoadError()
         fun onCrashed()
         /** Eine andere Website will übernehmen. */
@@ -74,7 +74,7 @@ class Browser(
     val inFullscreen get() = customView != null
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun load(address: String, useAdBlock: Boolean, useDesktop: Boolean) {
+    fun load(address: String, useAdBlock: Boolean, useDesktop: Boolean, referer: String? = null, plain: Boolean = false) {
         val url = if (useDesktop) Sites.desktopUrl(address) else address
         desktop = useDesktop
         destroy()
@@ -99,7 +99,8 @@ class Browser(
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
-            userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+            // Prüfungen wie „Ich bin ein Mensch“ scheitern an einer veränderten Browserkennung.
+            if (!plain) userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
             if (useDesktop) userAgentString = userAgentString.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile ", " ")
         }
         if (useDesktop && WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
@@ -113,9 +114,10 @@ class Browser(
             message.data?.let { onMessage(it, proxy, isMainFrame) }
         }
         val script = activity.assets.open("inject.js").bufferedReader().readText()
+            .let { if (plain) it.replace("var PLAIN = false", "var PLAIN = true") else it }
         WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
         container.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        web.loadUrl(url)
+        if (referer == null) web.loadUrl(url) else web.loadUrl(url, mapOf("Referer" to referer))
     }
 
     fun openAnyway(url: String) { allowOnce = url; settled = false; webView?.loadUrl(url) }
@@ -144,6 +146,13 @@ class Browser(
     fun clickPlay(buttons: Boolean) {
         val c = JSONObject().put("cmd", "clickPlay").put("buttons", buttons).toString()
         frames.values.forEach { it.proxy.postMessage(c) }
+    }
+
+    /** Das gewählte Video läuft nicht an: erst echt antippen (es füllt den Bildschirm), dann den Startknopf drücken. */
+    fun kick(buttons: Boolean) {
+        val web = webView ?: return
+        if (buttons) frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "clickPlay").put("buttons", true).toString())
+        else CursorView.tap(web, web.width / 2f, web.height / 2f)
     }
 
     fun hasBlocked() = synchronized(blocked) { blocked.isNotEmpty() }
@@ -198,7 +207,7 @@ class Browser(
                     Video(
                         frame = id, id = v.getInt("id"), src = v.optString("src"), duration = seconds(v),
                         area = v.optDouble("area", 0.0), muted = v.optBoolean("muted"), loop = v.optBoolean("loop"),
-                        playing = v.optBoolean("playing"), height = v.optInt("height"), signature = v.optString("signature"),
+                        playing = v.optBoolean("playing"), height = v.optInt("height"), signature = v.optString("signature"), linked = v.optBoolean("linked"),
                     )
                 }
                 listener.onVideos(videos())
@@ -210,7 +219,7 @@ class Browser(
                     m.optJSONArray("levels")?.let { a -> List(a.length()) { a.optInt(it) } }.orEmpty(),
                 ),
             )
-            "gate" -> if (isMainFrame) listener.onGate(m.optBoolean("on"))
+            "gate" -> if (isMainFrame) listener.onGate(m.optBoolean("on"), m.optBoolean("human"))
             "tap" -> if (isMainFrame) webView?.let {
                 CursorView.tap(it, (m.optDouble("x") * it.width).toFloat(), (m.optDouble("y") * it.height).toFloat())
             }

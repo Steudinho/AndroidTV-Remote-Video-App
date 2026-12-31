@@ -64,6 +64,25 @@ class LogicTest {
         assertNull(ProviderApps.forUrl("https://example.org/netflix.com"))
     }
 
+    @Test fun biggestVideoWinsAgainstPreviews() {
+        fun r(vararg v: Video) = Ranker.clearWinner(Ranker.rank(v.toList(), null, null), lastChance = true)?.id
+        val main = v(1, -1.0, 0.3)
+        assertEquals(1, r(main, v(2, -1.0, 0.1), v(3, -1.0, 0.1)))
+        assertEquals("Vorschauen in Links zählen nicht", 1, r(main, v(2, 900.0, 0.25).copy(linked = true)))
+        assertEquals("Werbung daneben", 1, r(main, v(2, 30.0, 0.3)))
+        assertNull("Gleich groß: der Nutzer wählt", r(main, v(2, -1.0, 0.25)))
+    }
+
+    @Test fun directUrls() {
+        fun r(l: String) = PlayRequest.fromJson("""{"u":"https://x.de/v","s":"https://c.de/a.m3u8?t=1","m":["https://c.de/b.mp4","blob:x"],"a":"iPhone","f":"https://e.de/1"$l}""")!!
+        assertEquals(listOf("https://c.de/a.m3u8?t=1", "https://c.de/b.mp4"), r(""","l":600""").directUrls())
+        assertEquals("Livestream ohne Länge: nur die sichere Adresse", listOf("https://c.de/a.m3u8?t=1"), r("").directUrls())
+        assertTrue("Werbung", r(""","l":30""").directUrls().isEmpty())
+        assertTrue(PlayRequest("https://x.de", duration = 600.0).directUrls().isEmpty())
+        assertEquals("https://e.de/1", r("").embed)
+        assertEquals("https://x.de/", DirectPlayer.originOf("https://x.de/v?a=1"))
+    }
+
     @Test fun youtubeUsesDesktopSite() {
         assertEquals("https://www.youtube.com/watch?v=1", Sites.desktopUrl("https://m.youtube.com/watch?v=1"))
         assertEquals("https://m.example.org/a", Sites.desktopUrl("https://m.example.org/a"))

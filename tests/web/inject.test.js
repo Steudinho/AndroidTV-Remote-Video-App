@@ -41,6 +41,8 @@ pages['/gate'] = html(`${synth}<div class="mgp_wrap" style="position:relative;wi
 pages['/ad'] = html(`${synth}<video id=ad width=640 height=360 autoplay></video><video id=v width=600 height=340></video><script>make(ad,30);v.onpointerup=v.onclick=()=>make(v,600)</script>`);
 pages['/embed'] = html(`<div style="height:6000px">Text</div><iframe loading=lazy allow=autoplay src="http://localhost:PORT/tapme" width=640 height=360 style="border:0"></iframe>`);
 pages['/tapme'] = html(`${synth}<div id=b style="width:640px;height:360px;background:#333">▶</div><script>b.onclick=e=>{if(!e.isTrusted)return;const v=document.createElement('video');v.width=640;v.height=360;b.replaceWith(v);make(v,600).then(()=>v.play())}</script>`);
+pages['/previews'] = html(`${synth}<video id=v width=640 height=360></video><a href=/x><video id=p width=320 height=180></video></a><script>make(v,600);make(p,20)</script>`);
+pages['/human'] = `<!doctype html><title>Nur einen Moment…</title><div class="mainPlayer" style="width:640px;height:360px">Prüfung</div><a id=ok href=/video>ok</a>`;
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -172,7 +174,9 @@ const tests = {
     await t.video(590);
     const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{TVS}}', '[["TV","http://tv:8099","k"]]');
     const out = await t.page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), js);
-    assert.equal(Math.round(JSON.parse(new URL(out).searchParams.get('d')).l), 600);
+    const sent = JSON.parse(new URL(out).searchParams.get('d'));
+    assert.equal(Math.round(sent.l), 600);
+    assert(sent.a.includes('Mozilla'));
     await t.ctx.close();
   },
   async 'Eingebetteter Player weit unten wird geladen und echt angetippt'(b, base) {
@@ -189,6 +193,25 @@ const tests = {
     assert.equal((await t.video(590)).playing, true);
     await t.ctx.close();
   },
+  async 'Prüfseite „Ich bin ein Mensch“ wird gemeldet und nie angetippt'(b, base) {
+    const t = await open(b, base + '/human');
+    let g;
+    for (let i = 0; i < 50 && !(g && g.on); i++) { g = t.log.filter((m) => m.type === 'gate').pop(); await sleep(100); }
+    assert(g && g.on && g.human);
+    await t.cmd(g.frame, { cmd: 'clickPlay' });
+    await t.cmd(g.frame, { cmd: 'clickPlay', buttons: true });
+    await sleep(200);
+    assert(!t.log.some((m) => m.type === 'tap'));
+    await t.ctx.close();
+  },
+  async 'Videos in Links gelten als Vorschau'(b, base) {
+    const t = await open(b, base + '/previews');
+    const main = await t.video(590);
+    await sleep(600);
+    const list = t.log.filter((m) => m.type === 'videos').pop().videos;
+    assert.deepEqual(list.map((v) => [Math.round(v.duration), v.linked]).sort(), [[20, true], [600, false]].sort());
+    await t.ctx.close();
+  },
   async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {
     const page = await b.newPage();
     await page.goto(base + '/iframe?a=1&b=2');
@@ -199,6 +222,7 @@ const tests = {
     assert.equal(u.searchParams.get('k'), 'k');
     assert.equal(d.u, base + '/iframe?a=1&b=2');
     assert.equal(Math.round(d.l), 12);
+    assert.equal(d.f, base.replace('127.0.0.1', 'localhost') + '/player');
     const two = js.replace('[["TV"', '[["Fire TV","http://fire:8099","f"],["TV"');
     const both = await page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), two);
     assert.deepEqual(Object.keys(both), ['Fire TV', 'TV']);

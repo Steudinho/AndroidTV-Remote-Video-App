@@ -1,10 +1,15 @@
 // Läuft in jedem Frame der Seite: meldet Videos an die App und steuert das ausgewählte.
 (function () {
   'use strict';
+  // Die Prüfung „Ich bin ein Mensch“ bleibt unangetastet.
+  if (location.hostname === 'challenges.cloudflare.com') return;
   if (window.__tvsendLoaded) return;
   Object.defineProperty(window, '__tvsendLoaded', { value: true });
   var bridge = window.tvBridge;
   if (!bridge) return;
+
+  // Setzt die App für Seiten mit so einer Prüfung: dann keine Funktionen des Browsers verändern.
+  var PLAIN = false;
 
   var frame = Math.random().toString(36).slice(2);
   var roots = [];                // Shadow-Roots, auch geschlossene
@@ -13,7 +18,7 @@
   var expanded = null, saved = new Map(), drm = false;
 
   var attach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (init) {
+  if (!PLAIN) Element.prototype.attachShadow = function (init) {
     var root = attach.call(this, init);
     roots.push(root);
     return root;
@@ -51,14 +56,14 @@
     return out.join('\n');
   }
 
-  ['responseText', 'response'].forEach(function (name) {
+  if (!PLAIN) ['responseText', 'response'].forEach(function (name) {
     var d = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, name);
     Object.defineProperty(XMLHttpRequest.prototype, name, {
       configurable: true, enumerable: d.enumerable, get: function () { return filterPlaylist(d.get.call(this)); }
     });
   });
   var responseText = Response.prototype.text;
-  Response.prototype.text = function () { return responseText.call(this).then(filterPlaylist); };
+  if (!PLAIN) Response.prototype.text = function () { return responseText.call(this).then(filterPlaylist); };
 
   var levelCache = [], ticks = 0, lastGate = false;
   var quality = null;            // { tries, menu, stalls, cap } für das ausgewählte Video
@@ -176,7 +181,7 @@
     return {
       id: ids.get(v), src: v.currentSrc, duration: finite(v.duration), area: area,
       muted: v.muted || v.volume === 0, loop: v.loop, playing: !v.paused && !v.ended,
-      height: shortSide(v), signature: signature(v)
+      height: shortSide(v), signature: signature(v), linked: !!v.closest('a[href]')
     };
   }
 
@@ -282,14 +287,22 @@
 
   /** Das Videoelement, auch wenn es noch leer ist, sonst ein eingebetteter Player oder dessen Kasten. */
   function playerBox() {
-    var videos = all('video');
+    // Videos in Links sind Vorschauen anderer Videos.
+    var videos = all('video').filter(function (v) { return !v.closest('a[href]'); });
     // Ein kurzer Clip ist meist Werbung. Das eigentliche Video ist dann oft noch leer.
     return largest(videos.filter(function (v) { return !(v.duration > 0 && v.duration < 60); })) || largest(videos) || largest(all('iframe')) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
+  }
+
+  /** Cloudflare-Prüfseite „Ich bin ein Mensch“. */
+  function human() {
+    return !!(window._cf_chl_opt || document.querySelector('#challenge-form, #challenge-running, #challenge-stage') ||
+      /^(Just a moment|Nur einen Moment|Einen Moment)/.test(document.title));
   }
 
   /** Liegt eine Abfrage (Alter, Cookies, Anmeldung) über der Seite? Bestätigen muss sie der Nutzer selbst. */
   function gate() {
     if (window !== window.top || selected || expanded) return false;
+    if (human()) return true;
     var box = playerBox();
     for (var e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
       if (box && (e.contains(box) || box.contains(e))) return false;
@@ -428,7 +441,7 @@
     // Eingebettete Player weiter unten laden sonst erst beim Scrollen.
     all('iframe[loading="lazy"]').forEach(function (f) { f.loading = 'eager'; });
     var g = gate();
-    if (g !== lastGate) { lastGate = g; send({ type: 'gate', on: g }); }
+    if (g !== lastGate) { lastGate = g; send({ type: 'gate', on: g, human: g && human() }); }
   }
 
   send({ type: 'hello' });

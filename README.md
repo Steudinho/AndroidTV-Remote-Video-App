@@ -41,7 +41,13 @@ Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die F
 
 Läuft das falsche Video, drücke **▼** und wähle ein anderes. Die App merkt sich den Player für diese Webseite. In der Liste kannst du auch den Werbeblocker für die Seite ausschalten.
 
+## So kommt das Video auf den Fernseher
+1. Kennt das iPhone die direkte Adresse des laufenden Videos, spielt der Fernseher sie ohne Webseite und ohne Werbung ab. Starte dafür auf dem iPhone das richtige Video, nicht nur die Werbung davor.
+2. Sonst lädt der Fernseher die Webseite und sucht das Video dort.
+
 ## Wenn kein Video gefunden wird
+Fragt die Seite zuerst etwas (Alter, Cookies, „Ich bin ein Mensch“), zeigt die App sie an. Bestätige es mit dem Zeiger, danach sucht die App von selbst weiter.
+
 Die App versucht es dann von selbst noch einmal ohne Werbeblocker und danach mit der Computer-Version der Seite. Was klappt, merkt sie sich für diese Seite. In der Liste (**▼** beim Video, **OK lange** auf der Webseite) kannst du beides auch selbst umschalten.
 
 Liegt eine Abfrage über der Seite (Alter, Cookies), bestätige sie einmal mit dem Zeiger. Hilft das nicht, drücke **OK lange** und öffne **Technische Details**. Die Angaben dort zeigen, woran es liegt.
