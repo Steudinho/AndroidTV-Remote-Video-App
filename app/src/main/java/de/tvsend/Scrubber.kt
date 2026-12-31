@@ -35,9 +35,9 @@ class Scrubber {
         val since = now - pressedAt - HOLD_AFTER
         if (since > 0) {
             held = true
-            val ramp = (since / 4000.0).coerceAtMost(1.0)
-            // Vom gemächlichen Start bis zum ganzen Video in etwa 15 Sekunden.
-            val speed = SLOW + (max(SLOW, length / 15) - SLOW) * ramp * ramp
+            val ramp = (since / 8000.0).coerceAtMost(1.0)
+            // Acht Sekunden lang gleichmäßig schneller, bei langen Videos bis höchstens drei Minuten je Sekunde.
+            val speed = SLOW + ((length / 30).coerceIn(2 * SLOW, FAST) - SLOW) * ramp
             move(direction * speed * (now - lastTick) / 1000.0)
         }
         lastTick = now
@@ -54,6 +54,7 @@ class Scrubber {
     companion object {
         const val STEP = 10.0
         const val HOLD_AFTER = 400L
-        private const val SLOW = 25.0
+        private const val SLOW = 10.0
+        private const val FAST = 180.0
     }
 }
