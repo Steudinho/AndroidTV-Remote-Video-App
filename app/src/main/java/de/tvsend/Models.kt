@@ -42,7 +42,10 @@ data class Video(
     val playing: Boolean = false,
     val height: Int = 0,
     val signature: String = "",
-)
+) {
+    /** Kürzer als eine Minute: oft Werbung oder Vorschau. */
+    val isShort get() = duration > 0 && duration < 60
+}
 
 data class Ranked(val video: Video, val score: Double)
 

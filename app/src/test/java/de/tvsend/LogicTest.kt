@@ -19,6 +19,11 @@ class LogicTest {
     @Test fun longVideoBeatsAd() = assertEquals(1, winner(v(1, 2530.0, 0.3), v(2, 30.0, 0.5, muted = true)))
     @Test fun hintBeatsSize() =
         assertEquals(2, winner(v(1, 2530.0, 0.5), v(2, 205.0, 0.2), hint = PlayRequest("https://x.de", duration = 205.4)))
+    @Test fun hintOnShortAdDoesNotWin() {
+        val ad = PlayRequest("https://x.de", src = "https://c.de/2.mp4", duration = 30.0)
+        assertEquals(1, winner(v(1, 1500.0, 0.3), v(2, 30.0, 0.5), hint = ad))
+        assertNull("Allein geladene Werbung gewinnt nicht sofort", winner(v(2, 30.0, 0.5), hint = ad))
+    }
     @Test fun hintSrcIgnoresQuery() = assertEquals(
         2, winner(v(1, 2530.0, 0.5), v(2, -1.0, 0.2, src = "https://c.de/m.mp4?t=2"), hint = PlayRequest("https://x.de", src = "https://c.de/m.mp4?t=1")),
     )

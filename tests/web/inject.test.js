@@ -38,6 +38,7 @@ pages['/master.m3u8'] = `#EXTM3U
 pages['/gate'] = html(`${synth}<div class="mgp_wrap" style="position:relative;width:640px;height:360px;margin-top:900px"><video id=v width=640 height=360></video><div class="mgp_big" style="position:absolute;inset:0">▶</div></div>
 <div id=age style="position:fixed;inset:0;background:#000d;z-index:99"><button id=yes style="position:absolute;left:40%;top:45%;width:20%;height:10%">Ich bin 18</button></div>
 <script>yes.onclick=()=>{window.confirmed=1;age.remove()};document.querySelector('.mgp_big').onpointerup=e=>{if(e.isTrusted||window.synthOk)make(v,600).then(()=>v.play())}</script>`);
+pages['/ad'] = html(`${synth}<video id=ad width=640 height=360 autoplay></video><video id=v width=600 height=340></video><script>make(ad,30);v.onpointerup=v.onclick=()=>make(v,600)</script>`);
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -157,6 +158,19 @@ const tests = {
     const tap = t.log.find((m) => m.type === 'tap');
     await t.page.mouse.click(tap.x * 960, tap.y * 540);
     assert.equal((await t.video(590)).playing, true);
+    await t.ctx.close();
+  },
+  async 'Bei laufender Werbung gilt das Antippen dem noch leeren Hauptvideo'(b, base) {
+    const t = await open(b, base + '/ad');
+    const ad = await t.video(29);
+    await t.cmd(ad.frame, { cmd: 'clickPlay' });
+    await sleep(200);
+    const tap = t.log.find((m) => m.type === 'tap');
+    await t.page.mouse.click(tap.x * 960, tap.y * 540);
+    await t.video(590);
+    const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{TVS}}', '[["TV","http://tv:8099","k"]]');
+    const out = await t.page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), js);
+    assert.equal(Math.round(JSON.parse(new URL(out).searchParams.get('d')).l), 600);
     await t.ctx.close();
   },
   async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {

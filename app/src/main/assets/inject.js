@@ -282,7 +282,9 @@
 
   /** Das Videoelement, auch wenn es noch leer ist, sonst der Kasten des Players. */
   function playerBox() {
-    return largest(all('video')) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
+    var videos = all('video');
+    // Ein kurzer Clip ist meist Werbung. Das eigentliche Video ist dann oft noch leer.
+    return largest(videos.filter(function (v) { return !(v.duration > 0 && v.duration < 60); })) || largest(videos) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
   }
 
   /** Liegt eine Abfrage (Alter, Cookies, Anmeldung) über der Seite? Bestätigen muss sie der Nutzer selbst. */

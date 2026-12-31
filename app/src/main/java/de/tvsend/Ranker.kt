@@ -27,7 +27,8 @@ object Ranker {
 
     private fun score(v: Video, hint: PlayRequest?, remembered: String?): Double {
         var s = 0.0
-        if (matchesHint(v, hint)) s += 100
+        // Lief auf dem iPhone gerade Werbung, zeigt der Hinweis auf den Werbeclip. Kurze Videos bekommen deshalb kaum Bonus.
+        if (matchesHint(v, hint)) s += if (v.isShort) 10 else 100
         if (remembered != null && remembered == v.signature) s += 60
         s += when {
             v.duration == Double.POSITIVE_INFINITY -> 35.0

@@ -54,6 +54,10 @@ class MainActivity : Activity(), Browser.Listener {
     private var gate = false
     private var awaitingGate = false
     private var stuckSince = 0L
+    private val spent = HashSet<String>()
+    private var endedSince = 0L
+    /** Von Hand gewählt: dann bleibt es dabei, auch wenn es kurz ist. */
+    private var chosenByUser = false
     private var position = 0.0
     private var levels = emptyList<Int>()
     private var height = 0
@@ -129,6 +133,7 @@ class MainActivity : Activity(), Browser.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         gate = false
         awaitingGate = false
+        spent.clear()
         resetSearch()
         browser.load(r.url, store.adBlock(site))
     }
@@ -175,9 +180,14 @@ class MainActivity : Activity(), Browser.Listener {
 
     private fun ranked() = Ranker.rank(browser.videos(), request, store.player(site))
 
+    /** Ohne die kurzen Clips, die schon zu Ende gelaufen sind. */
+    private fun fresh() = ranked().filter { clipKey(it.video) !in spent }
+
+    private fun clipKey(v: Video) = "${v.frame}/${v.id}/${v.src}"
+
     private fun search() {
         val elapsed = System.currentTimeMillis() - startedAt
-        val ranked = ranked()
+        val ranked = fresh()
         val winner = Ranker.clearWinner(ranked)
         // Ein Sieger muss zwei Sekunden lang vorn bleiben, Seiten laden ihre Videos nacheinander.
         if (winner != null && elapsed > 2500) {
@@ -200,11 +210,13 @@ class MainActivity : Activity(), Browser.Listener {
         when {
             last != null -> play(last)
             ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
+            spent.isNotEmpty() -> showPage("Nach dem kurzen Clip kam kein weiteres Video. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
             else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
         }
     }
 
-    private fun play(video: Video) {
+    private fun play(video: Video, byUser: Boolean = false) {
+        chosenByUser = byUser
         val hint = request?.takeIf { it.position > 0 }
         current = video
         browser.settle()
@@ -212,6 +224,7 @@ class MainActivity : Activity(), Browser.Listener {
         levels = emptyList()
         height = 0
         stuckSince = 0
+        endedSince = 0
         setMode(Mode.PLAYING)
         showBar()
     }
@@ -369,7 +382,7 @@ class MainActivity : Activity(), Browser.Listener {
                 store.rememberPlayer(site, r.video.signature)
                 // Beim Wechsel gehört die Position vom iPhone nicht zum neuen Video.
                 if (current != null && !Ranker.matchesHint(r.video, request)) request = request?.copy(position = 0.0)
-                play(r.video)
+                play(r.video, byUser = true)
             }
         }
         if (rows.childCount == 0) row(rows, "Keine Videos gefunden", "") { hideList() }
@@ -464,7 +477,7 @@ class MainActivity : Activity(), Browser.Listener {
 
     override fun onVideos(videos: List<Video>) {
         if (mode != Mode.PAGE || !pickUpPlaying || v<View>(R.id.list).visibility == View.VISIBLE) return
-        videos.filter { it.playing && it.area > 0.1 && (!it.muted || it.duration >= 60) }.maxByOrNull { it.area }?.let(::play)
+        videos.filter { it.playing && it.area > 0.1 && (!it.muted || it.duration >= 60) }.maxByOrNull { it.area }?.let { play(it) }
     }
 
     override fun onState(state: PlayState) {
@@ -486,6 +499,7 @@ class MainActivity : Activity(), Browser.Listener {
         val now = System.currentTimeMillis()
         if (!state.waiting) stuckSince = 0 else if (stuckSince == 0L) stuckSince = now
         val stuck = stuckSince != 0L && now - stuckSince > 25_000
+        if (leaveShortClip(state, now)) return
         if (state.error == 0 && !stuck) return
         if (state.drm) {
             val provider = request?.let { ProviderApps.forUrl(it.url) }?.name ?: "des Anbieters"
@@ -495,6 +509,28 @@ class MainActivity : Activity(), Browser.Listener {
             if (stuck) "Das Video lädt nicht weiter. Hier ist die Seite." else "Der Fernseher kann dieses Video nicht abspielen. Hier ist die Seite.",
             pickUp = false,
         )
+    }
+
+    /** Läuft nur ein kurzer Clip, wartet die App auf das richtige Video und wechselt dann dorthin. */
+    private fun leaveShortClip(state: PlayState, now: Long): Boolean {
+        val shown = current ?: return false
+        val clip = browser.videos().firstOrNull { it.frame == shown.frame && it.id == shown.id } ?: return false
+        if (!clip.isShort || chosenByUser) return false
+        val better = Ranker.clearWinner(fresh().filter { it.video.id != clip.id || it.video.frame != clip.frame })
+        if (better != null && !better.isShort) {
+            play(better)
+            return true
+        }
+        if (!state.ended && state.error == 0) { endedSince = 0; return false }
+        if (endedSince == 0L) endedSince = now
+        if (now - endedSince < 3000) return true
+        spent += clipKey(clip)
+        browser.release()
+        current = null
+        finishedAt = now
+        setMode(Mode.LOADING)
+        resetSearch()
+        return true
     }
 
     override fun onVideoLost() {

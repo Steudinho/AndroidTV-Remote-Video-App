@@ -6,7 +6,7 @@
   docs.forEach(function (d) {
     d.querySelectorAll('video').forEach(function (v) {
       var r = v.getBoundingClientRect();
-      var score = r.width * r.height * (v.paused ? 1 : 4) * (v.currentTime > 0 ? 2 : 1) * (v.muted ? 1 : 3);
+      var score = r.width * r.height * (v.paused ? 1 : 4) * (v.currentTime > 0 ? 2 : 1) * (v.muted ? 1 : 3) * (v.duration > 0 && v.duration < 60 ? 0.1 : 1);
       if (score > bestScore) { bestScore = score; best = v; }
     });
   });
