@@ -427,7 +427,7 @@
       if (!selected) return;
       pending = null;
       var end = isFinite(selected.duration) ? selected.duration - 1 : Infinity;
-      selected.currentTime = Math.max(0, Math.min(end, selected.currentTime + c.by));
+      selected.currentTime = Math.max(0, Math.min(end, c.to >= 0 ? c.to : selected.currentTime + c.by));
       state();
     },
     quality: function (c) {

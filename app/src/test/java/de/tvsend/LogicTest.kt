@@ -73,6 +73,25 @@ class LogicTest {
         assertNull("Gleich groß: der Nutzer wählt", r(main, v(2, -1.0, 0.25)))
     }
 
+    @Test fun scrubber() {
+        val s = Scrubber()
+        s.press(1, 100.0, 1800.0, 0); s.release(); s.press(1, 100.0, 1800.0, 300); s.tick(500); s.release()
+        assertEquals("Zweimal tippen", 120.0, s.target, 0.01)
+        assertFalse(s.held)
+        s.stop()
+        fun hold(ms: Long, length: Double): Double {
+            s.stop(); s.press(1, 0.0, length, 0)
+            for (t in 40..ms step 40) s.tick(t)
+            return s.target
+        }
+        assertTrue("fein am Anfang: ${hold(1400, 1800.0)}", hold(1400, 1800.0) in 25.0..60.0)
+        assertTrue(s.held)
+        assertTrue("langes Video zügig: ${hold(12000, 7200.0)}", hold(12000, 7200.0) > 3600)
+        assertEquals("bleibt vor dem Ende", 1799.0, hold(60000, 1800.0), 0.01)
+        s.stop(); s.press(-1, 4.0, 1800.0, 0)
+        assertEquals(0.0, s.target, 0.0)
+    }
+
     @Test fun directUrls() {
         fun r(l: String) = PlayRequest.fromJson("""{"u":"https://x.de/v","s":"https://c.de/a.m3u8?t=1","m":["https://c.de/b.mp4","blob:x"],"a":"iPhone","f":"https://e.de/1"$l}""")!!
         assertEquals(listOf("https://c.de/a.m3u8?t=1", "https://c.de/b.mp4"), r(""","l":600""").directUrls())

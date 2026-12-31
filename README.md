@@ -34,7 +34,7 @@ Der Kopierschutz gibt ein Video immer nur für ein bestimmtes Gerät frei. Die F
 | Taste | Beim Video | Auf der Webseite |
 |---|---|---|
 | OK | Pause / Weiter | Klicken (lange drücken: Videoliste) |
-| ◀ ▶ | 10 Sekunden spulen, gehalten schneller | Zeiger bewegen |
+| ◀ ▶ | Tippen: 10 Sekunden springen. Halten: über die Leiste spulen, beim Loslassen spielt es dort weiter (Zurück bricht ab) | Zeiger bewegen |
 | ▲ | Zeit anzeigen | Zeiger bewegen, am Rand scrollen |
 | ▼ | Videoliste | Zeiger bewegen, am Rand scrollen |
 | Zurück | Beenden | Beenden |

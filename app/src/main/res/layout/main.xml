@@ -67,10 +67,13 @@
         android:paddingHorizontal="48dp" android:paddingTop="16dp" android:paddingBottom="28dp" android:visibility="gone">
         <TextView android:id="@+id/time" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum" android:textColor="@color/ink" android:textSize="18sp" />
+        <TextView android:id="@+id/seekTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:background="@color/lamp" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:paddingHorizontal="14dp"
+            android:paddingVertical="4dp" android:textColor="#12161C" android:textSize="28sp" android:visibility="gone" />
         <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
             android:layout_height="6dp" android:layout_marginVertical="10dp" android:max="1000" android:progressDrawable="@drawable/progress" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="OK  Pause     ◀ ▶  Spulen     ▼  Video und Qualität     Zurück  Beenden" android:textColor="@color/soft" android:textSize="14sp" />
+            android:text="OK  Pause     ◀ ▶  Spulen (halten)     ▼  Video und Qualität     Zurück  Beenden" android:textColor="@color/soft" android:textSize="14sp" />
     </LinearLayout>
 
     <LinearLayout android:id="@+id/list" android:layout_width="420dp" android:layout_height="match_parent" android:layout_gravity="end"

@@ -142,6 +142,7 @@ class Browser(
     fun play() = send(frames[selectedFrame], "play")
     fun pause() = send(frames[selectedFrame], "pause")
     fun seek(by: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "seek").put("by", by).toString()) }
+    fun seekTo(seconds: Double) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "seek").put("to", seconds).toString()) }
     fun quality(height: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "quality").put("height", height).toString()) }
     fun clickPlay(buttons: Boolean) {
         val c = JSONObject().put("cmd", "clickPlay").put("buttons", buttons).toString()

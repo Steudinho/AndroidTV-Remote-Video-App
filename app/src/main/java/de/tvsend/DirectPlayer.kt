@@ -151,6 +151,8 @@ class DirectPlayer(
         player.seekTo((player.currentPosition + by * 1000L).coerceIn(0, end))
     }
 
+    fun seekTo(seconds: Double) = player.seekTo((seconds * 1000).toLong())
+
     fun release() {
         if (released) return
         released = true

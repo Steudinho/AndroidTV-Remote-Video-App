@@ -105,10 +105,12 @@ const tests = {
     const t = await open(b, base + '/shadow');
     const v = await t.video(290);
     await t.cmd(v.frame, { cmd: 'select', id: v.id, position: 0, duration: 0 });
+    await t.cmd(v.frame, { cmd: 'seek', to: 200 });
+    await t.state((m) => m.position >= 200 && m.position < 215);
     await t.cmd(v.frame, { cmd: 'seek', by: 30 });
-    await t.state((m) => m.position >= 30);
+    await t.state((m) => m.position >= 230);
     await t.cmd(v.frame, { cmd: 'toggle' });
-    await t.state((m) => m.paused && m.position >= 30);
+    await t.state((m) => m.paused && m.position >= 230);
     await t.ctx.close();
   },
   async 'YouTube bekommt 1080p auf einem 1080p-Bildschirm'(b, base) {

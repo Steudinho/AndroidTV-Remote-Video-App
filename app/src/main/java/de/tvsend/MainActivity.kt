@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
@@ -341,6 +342,9 @@ class MainActivity : Activity(), Browser.Listener, DirectPlayer.Listener {
     }
 
     private fun setMode(m: Mode) {
+        endSeek()
+        landing = -1.0
+        length = -1.0
         mode = m
         v<View>(R.id.home).show(m == Mode.HOME)
         v<View>(R.id.settings).show(m == Mode.SETTINGS)
@@ -601,16 +605,18 @@ class MainActivity : Activity(), Browser.Listener, DirectPlayer.Listener {
         if (mode != Mode.PLAYING) return
         // Erst wenn die Position vom iPhone erreicht ist, ist sie verbraucht. Vorher kann der Player noch wechseln.
         request?.let { if (it.position > 0 && state.position >= it.position) request = it.copy(position = 0.0) }
-        position = state.position
+        length = state.duration
+        if (landing >= 0 && (kotlin.math.abs(state.position - landing) < 5 || SystemClock.uptimeMillis() > landingUntil)) landing = -1.0
+        position = if (landing >= 0) landing else state.position
         levels = state.levels
         height = state.height
         val live = state.duration == Double.POSITIVE_INFINITY
         val status = when { state.ended -> "Zu Ende"; state.paused -> "Pause"; state.waiting -> "Lädt"; else -> "" }
-        v<TextView>(R.id.time).text = listOf(
-            if (live) "Livestream" else "${clock(state.position)} / ${clock(state.duration)}",
+        if (!scrubber.active) v<TextView>(R.id.time).text = listOf(
+            if (live) "Livestream" else "${clock(position)} / ${clock(state.duration)}",
             if (state.height > 0) "${state.height}p" else "", status,
         ).filter { it.isNotEmpty() }.joinToString("     ")
-        v<ProgressBar>(R.id.progress).progress = if (live || state.duration <= 0) 0 else (state.position / state.duration * 1000).toInt()
+        if (!scrubber.active) v<ProgressBar>(R.id.progress).progress = if (live || state.duration <= 0) 0 else (position / state.duration * 1000).toInt()
         if (state.paused || state.ended) showBar()
 
         val now = System.currentTimeMillis()
@@ -697,27 +703,110 @@ class MainActivity : Activity(), Browser.Listener, DirectPlayer.Listener {
         when {
             mode == Mode.HOME -> {}
             listOpen -> hideList()
+            scrubber.active -> cancelSeek()
             browser.inFullscreen -> browser.exitFullscreen()
             else -> goHome()
         }
     }
 
     private fun playingKey(e: KeyEvent, down: Boolean): Boolean {
-        val step = if (e.repeatCount > 8) 60 else if (e.repeatCount > 0) 30 else 10
+        // Jede andere Taste beendet das Spulen an der gezeigten Stelle.
+        if (down && scrubber.active && e.keyCode !in SEEK_KEYS) {
+            commitSeek()
+            if (e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER) return true
+        }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE ->
                 if (down && e.repeatCount == 0) direct?.toggle() ?: browser.toggle()
             KeyEvent.KEYCODE_MEDIA_PLAY -> if (down) direct?.play() ?: browser.play()
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (down) direct?.pause() ?: browser.pause()
             KeyEvent.KEYCODE_MEDIA_STOP -> if (down) { goHome(); return true }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) direct?.seek(-step) ?: browser.seek(-step)
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) direct?.seek(step) ?: browser.seek(step)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekKey(e, down, -1)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekKey(e, down, 1)
             KeyEvent.KEYCODE_DPAD_UP -> {}
             KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) showList(); return true }
             else -> return false
         }
         showBar()
         return true
+    }
+
+    // ---- Spulen ----
+
+    private val scrubber = Scrubber()
+    private var length = -1.0
+    /** Bis das Video an der neuen Stelle ist, zeigt die Leiste schon das Ziel. */
+    private var landing = -1.0
+    private var landingUntil = 0L
+
+    private fun seekKey(e: KeyEvent, down: Boolean, direction: Int) {
+        if (length <= 0 || length == Double.POSITIVE_INFINITY) {
+            // Livestream: Es gibt keine Leiste, also nur springen.
+            if (down) direct?.seek(direction * 10) ?: browser.seek(direction * 10)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (down && e.repeatCount == 0) {
+            ui.removeCallbacks(commit)
+            scrubber.press(direction, if (landing >= 0) landing else position, length, now)
+            ui.removeCallbacks(scrub)
+            ui.post(scrub)
+        } else if (!down) {
+            scrubber.release()
+            ui.removeCallbacks(scrub)
+            // Nach kurzem Tippen etwas warten, damit mehrere Sprünge zusammenzählen.
+            if (scrubber.held) commitSeek() else ui.postDelayed(commit, 500)
+        }
+    }
+
+    private val commit = Runnable { commitSeek() }
+
+    private val scrub = object : Runnable {
+        override fun run() {
+            if (!scrubber.active || !scrubber.pressed || mode != Mode.PLAYING) return
+            val before = scrubber.held
+            scrubber.tick(SystemClock.uptimeMillis())
+            if (scrubber.held && !before) direct?.pause() ?: browser.pause()
+            showSeek()
+            showBar()
+            ui.postDelayed(this, 40)
+        }
+    }
+
+    private fun showSeek() {
+        val bubble = v<TextView>(R.id.seekTime)
+        val bar = v<ProgressBar>(R.id.progress)
+        val part = (scrubber.target / length).coerceIn(0.0, 1.0)
+        bubble.text = clock(scrubber.target)
+        bubble.visibility = View.VISIBLE
+        bubble.translationX = (part * bar.width - bubble.width / 2f).toFloat().coerceIn(0f, maxOf(0f, (bar.width - bubble.width).toFloat()))
+        bar.progress = (part * 1000).toInt()
+        v<TextView>(R.id.time).text = "${clock(scrubber.target)} / ${clock(length)}"
+    }
+
+    private fun commitSeek() {
+        if (!scrubber.active) return
+        val held = scrubber.held
+        landing = scrubber.target
+        landingUntil = SystemClock.uptimeMillis() + 5000
+        endSeek()
+        direct?.seekTo(landing) ?: browser.seekTo(landing)
+        if (held) direct?.play() ?: browser.play()
+        showBar()
+    }
+
+    private fun endSeek() {
+        scrubber.stop()
+        ui.removeCallbacks(commit)
+        ui.removeCallbacks(scrub)
+        v<View>(R.id.seekTime).visibility = View.GONE
+    }
+
+    /** Zurück während des Spulens: an der alten Stelle weiter. */
+    private fun cancelSeek() {
+        val held = scrubber.held
+        endSeek()
+        if (held) direct?.play() ?: browser.play()
     }
 
     private fun pageKey(e: KeyEvent, down: Boolean): Boolean {
@@ -793,6 +882,7 @@ class MainActivity : Activity(), Browser.Listener, DirectPlayer.Listener {
 
     companion object {
         const val PORT = 8099
+        private val SEEK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
 
         fun clock(seconds: Double): String {
             if (!seconds.isFinite() || seconds < 0) return "--:--"
