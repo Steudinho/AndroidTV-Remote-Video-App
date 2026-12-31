@@ -8,11 +8,13 @@
 <li>Erlaube Skripte: <b>Einstellungen → Apps → Kurzbefehle → Erweitert → Ausführen von Skripten erlauben</b>. Auf älteren iPhones steht „Kurzbefehle“ direkt in den Einstellungen.</li>
 <li>Öffne die App <b>Kurzbefehle</b>, tippe auf <b>+</b> und nenne den Kurzbefehl <b>An TV senden</b>.</li>
 <li>Füge die Aktion <b>JavaScript auf Webseite ausführen</b> hinzu. Lösche das Beispiel und füge das kopierte Skript ein.</li>
+<li>Tippe auf <b>ⓘ</b> und schalte <b>Im Share-Sheet anzeigen</b> ein.</li>
+<li>Tippe in der JavaScript-Aktion auf das blasse Feld <b>Webseite</b> und wähle <b>Kurzbefehleingabe</b>. Bleibt es leer, meldet das iPhone später eine ungültige URL.</li>
 <li>Füge darunter die Aktion <b>Inhalte von URL abrufen</b> hinzu. Als URL muss das <b>JavaScript-Ergebnis</b> eingetragen sein.</li>
 <li>Füge <b>Mitteilung anzeigen</b> mit <b>Inhalte der URL</b> hinzu. So siehst du, ob es geklappt hat.</li>
-<li>Tippe auf <b>ⓘ</b> und schalte <b>Im Share-Sheet anzeigen</b> ein.</li>
 </ol>
 <p>Fertig. In Safari: Video kurz starten, <b>Teilen</b>, <b>An TV senden</b>. Beim ersten Mal fragt das iPhone nach Erlaubnissen, bitte alle erlauben.</p>
+<p>Starte den Kurzbefehl immer über <b>Teilen</b> in Safari. Mit ▶ in der App Kurzbefehle fehlt ihm die Webseite.</p>
 <details><summary>Variante für Google Chrome</summary>
 <p>Chrome erlaubt das Skript nicht. Lege dafür einen zweiten Kurzbefehl an, nur mit <b>Inhalte von URL abrufen</b>. Als URL fügst du diese Adresse ein und hängst direkt dahinter die Variable <b>Kurzbefehleingabe</b> an:</p>
 <button data-copy="c">Adresse kopieren</button><textarea id="c" readonly>{{CHROME}}</textarea></details>
