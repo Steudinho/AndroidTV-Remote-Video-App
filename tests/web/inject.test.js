@@ -35,6 +35,9 @@ pages['/master.m3u8'] = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=4,RESOLUTION=3840x2160
 2160.m3u8
 `;
+pages['/gate'] = html(`${synth}<div class="mgp_wrap" style="position:relative;width:640px;height:360px;margin-top:900px"><video id=v width=640 height=360></video><div class="mgp_big" style="position:absolute;inset:0">▶</div></div>
+<div id=age style="position:fixed;inset:0;background:#000d;z-index:99"><button id=yes style="position:absolute;left:40%;top:45%;width:20%;height:10%">Ich bin 18</button></div>
+<script>yes.onclick=()=>{window.confirmed=1;age.remove()};document.querySelector('.mgp_big').onpointerup=e=>{if(e.isTrusted||window.synthOk)make(v,600).then(()=>v.play())}</script>`);
 const srv = http.createServer((q, r) => { const p = pages[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'content-type': 'text/html;charset=utf-8' }); r.end((p || '').replace(/PORT/g, srv.address().port)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -136,6 +139,24 @@ const tests = {
     });
     out.forEach((s) => assert.deepEqual(s.match(/^\w+\.m3u8$/gm), ['720.m3u8', '1080.m3u8']));
     assert(out[0].includes('TYPE=AUDIO'));
+    await t.ctx.close();
+  },
+  async 'Altersabfrage wird gemeldet, nie selbst bestätigt, danach startet ein Antippen das Video'(b, base) {
+    const t = await open(b, base + '/gate');
+    const gate = async (on) => { for (let i = 0; i < 50; i++) { const g = t.log.filter((m) => m.type === 'gate').pop(); if (g && g.on === on) return g.frame; await sleep(100); } throw new Error('gate ' + on); };
+    const id = await gate(true);
+    await t.cmd(id, { cmd: 'clickPlay' });
+    await t.cmd(id, { cmd: 'diag' });
+    assert(t.log.some((m) => m.type === 'diag' && m.text.includes('Quelle:keine') && m.text.includes('Abfrage: ja')));
+    assert(!t.log.some((m) => m.type === 'tap'), 'darf nicht auf die Abfrage tippen');
+    await t.page.evaluate(() => scrollTo(0, 0));
+    await t.page.click('#yes');
+    await gate(false);
+    await t.cmd(id, { cmd: 'clickPlay' });
+    await sleep(200);
+    const tap = t.log.find((m) => m.type === 'tap');
+    await t.page.mouse.click(tap.x * 960, tap.y * 540);
+    assert.equal((await t.video(590)).playing, true);
     await t.ctx.close();
   },
   async 'Kurzbefehl-Skript meldet das laufende Video'(b, base) {

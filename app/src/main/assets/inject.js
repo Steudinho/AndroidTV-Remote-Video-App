@@ -60,7 +60,7 @@
   var responseText = Response.prototype.text;
   Response.prototype.text = function () { return responseText.call(this).then(filterPlaylist); };
 
-  var levelCache = [], ticks = 0;
+  var levelCache = [], ticks = 0, lastGate = false;
   var quality = null;            // { tries, menu, stalls, cap } für das ausgewählte Video
   var YT = { highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144 };
 
@@ -270,7 +270,75 @@
     pending = null;
   }
 
-  function clickPlay() {
+  function layoutArea(e) {
+    var r = e.getBoundingClientRect();
+    return r.width * r.height / (screen.width * screen.height);
+  }
+
+  function largest(list) {
+    return list.filter(function (e) { return layoutArea(e) > 0.05; })
+      .sort(function (a, b) { return layoutArea(b) - layoutArea(a); })[0];
+  }
+
+  /** Das Videoelement, auch wenn es noch leer ist, sonst der Kasten des Players. */
+  function playerBox() {
+    return largest(all('video')) || largest(all('[id*="player" i],[class*="player" i]').filter(function (e) { return layoutArea(e) < 1; }));
+  }
+
+  /** Liegt eine Abfrage (Alter, Cookies, Anmeldung) über der Seite? Bestätigen muss sie der Nutzer selbst. */
+  function gate() {
+    if (window !== window.top || selected || expanded) return false;
+    var box = playerBox();
+    for (var e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      if (box && (e.contains(box) || box.contains(e))) return false;
+      var r = e.getBoundingClientRect();
+      if (getComputedStyle(e).position === 'fixed' && r.width * r.height > innerWidth * innerHeight * 0.2) return true;
+    }
+    return false;
+  }
+
+  /** Viele Player laden das Video erst nach einem echten Antippen. Im Hauptframe tippt deshalb die App selbst. */
+  function tapPlayer() {
+    var box = playerBox();
+    if (!box || (box.tagName === 'VIDEO' && !box.paused && box.readyState > 0)) return false;
+    box.scrollIntoView({ block: 'center', behavior: 'instant' });
+    var r = box.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var hit = document.elementFromPoint(x, y);
+    if (!hit) return false;
+    // Nur tippen, wenn dort der Player liegt und nicht etwas Fremdes darüber.
+    var home = box;
+    for (var i = 0; i < 3 && home.parentElement && layoutArea(home.parentElement) < layoutArea(box) * 1.6; i++) home = home.parentElement;
+    if (!home.contains(hit) && !(hit.shadowRoot && hit.shadowRoot.contains(box))) return false;
+    var link = hit.closest('a[href]');
+    if (link && !/^(#|javascript:)/i.test(link.getAttribute('href'))) return false;
+    if (window === window.top) {
+      var vv = window.visualViewport;
+      send({ type: 'tap', x: (x - vv.offsetLeft) / vv.width, y: (y - vv.offsetTop) / vv.height });
+    } else {
+      ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (type) {
+        var C = type.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
+        hit.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window }));
+      });
+    }
+    return true;
+  }
+
+  function diag() {
+    var lines = all('video').map(function (v) {
+      var r = v.getBoundingClientRect();
+      return 'Video ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' Quelle:' + (v.currentSrc ? v.currentSrc.split(':')[0] : 'keine') +
+        ' Dauer:' + Math.round(v.duration) + ' Status:' + v.readyState + '/' + v.networkState + (v.paused ? ' steht' : ' läuft') +
+        (v.error ? ' Fehler:' + v.error.code : '');
+    });
+    var box = playerBox();
+    if (!lines.length) lines.push('kein Video, Player: ' + (box ? box.tagName + ' ' + (box.id || String(box.className).slice(0, 40)) : 'keiner'));
+    send({ type: 'diag', text: location.host + '\n  ' + lines.slice(0, 6).join('\n  ') + (window === window.top ? '\n  Abfrage: ' + (gate() ? 'ja' : 'nein') : '') });
+  }
+
+  function clickPlay(c) {
+    if (gate()) return;
+    // Erster Versuch: Mitte des Players antippen. Zweiter Versuch: bekannte Startknöpfe.
+    if (!(c && c.buttons) && tapPlayer()) return;
     var selectors = ['.vjs-big-play-button', '.jw-icon-display', '.plyr__control--overlaid', '.fp-play', '.mejs__overlay-button',
       '.ytp-large-play-button', 'button[class*="play" i]', '[role="button"][class*="play" i]', 'div[class*="play-button" i]',
       'div[class*="playbutton" i]', 'button[aria-label*="play" i]', 'button[aria-label*="abspielen" i]',
@@ -320,7 +388,8 @@
       if (!p) return chooseMenu(c.height);
       for (var name in YT) if (YT[name] === c.height) p.setPlaybackQualityRange(name, name);
     },
-    clickPlay: clickPlay
+    clickPlay: clickPlay,
+    diag: diag
   };
 
   bridge.onmessage = function (e) {
@@ -356,6 +425,8 @@
     var videos = all('video').map(describe).filter(Boolean);
     if (videos.length || hadVideos) send({ type: 'videos', videos: videos });
     hadVideos = videos.length > 0;
+    var g = gate();
+    if (g !== lastGate) { lastGate = g; send({ type: 'gate', on: g }); }
   }
 
   send({ type: 'hello' });

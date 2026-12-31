@@ -40,6 +40,8 @@ class Browser(
         fun onVideos(videos: List<Video>)
         fun onState(state: PlayState)
         fun onVideoLost()
+        /** Eine Abfrage liegt über der Seite oder ist verschwunden. */
+        fun onGate(on: Boolean)
         fun onLoadError()
         fun onCrashed()
         /** Eine andere Website will übernehmen. */
@@ -50,6 +52,8 @@ class Browser(
 
     private val frames = LinkedHashMap<String, Frame>()
     private var selectedFrame: String? = null
+    private val diag = mutableListOf<String>()
+    private val blocked = LinkedHashSet<String>()
     private var adBlock = true
     private var settled = false
     private var allowOnce: String? = null
@@ -125,7 +129,22 @@ class Browser(
     fun pause() = send(frames[selectedFrame], "pause")
     fun seek(by: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "seek").put("by", by).toString()) }
     fun quality(height: Int) { frames[selectedFrame]?.proxy?.postMessage(JSONObject().put("cmd", "quality").put("height", height).toString()) }
-    fun clickPlay() = frames.values.forEach { send(it, "clickPlay") }
+    fun clickPlay(buttons: Boolean) {
+        val c = JSONObject().put("cmd", "clickPlay").put("buttons", buttons).toString()
+        frames.values.forEach { it.proxy.postMessage(c) }
+    }
+
+    /** Technischer Zustand der Seite für die Fehlersuche. Enthält nur Servernamen, keine Adressen. */
+    fun diagnose(done: (String) -> Unit) {
+        diag.clear()
+        frames.values.forEach { send(it, "diag") }
+        container.postDelayed({
+            val version = WebViewCompat.getCurrentWebViewPackage(activity)?.versionName ?: "?"
+            val stopped = synchronized(blocked) { blocked.toList() }.takeLast(12)
+            done((listOf("App ${BuildConfig.VERSION_NAME}, WebView $version, ${if (finished) "geladen" else "lädt noch"}, Frames: ${frames.size}") + diag +
+                "Blockiert: ${stopped.joinToString(", ").ifEmpty { "nichts" }}").joinToString("\n"))
+        }, 1500)
+    }
 
     /** Ab jetzt gelten Wechsel zu fremden Seiten als Werbung. */
     fun settle() { settled = true }
@@ -140,6 +159,7 @@ class Browser(
     fun destroy() {
         exitFullscreen()
         frames.clear()
+        synchronized(blocked) { blocked.clear() }
         selectedFrame = null
         webView?.let { container.removeView(it); it.stopLoading(); it.destroy() }
         webView = null
@@ -176,6 +196,11 @@ class Browser(
                     m.optJSONArray("levels")?.let { a -> List(a.length()) { a.optInt(it) } }.orEmpty(),
                 ),
             )
+            "gate" -> if (isMainFrame) listener.onGate(m.optBoolean("on"))
+            "tap" -> if (isMainFrame) webView?.let {
+                CursorView.tap(it, (m.optDouble("x") * it.width).toFloat(), (m.optDouble("y") * it.height).toFloat())
+            }
+            "diag" -> diag += m.optString("text")
             "lost" -> if (id == selectedFrame) { selectedFrame = null; release(); listener.onVideoLost() }
         }
     }
@@ -188,7 +213,9 @@ class Browser(
             if (!adBlock || request.isForMainFrame) return null
             val host = request.url.host ?: return null
             if (Sites.sameSite(host, pageHost)) return null
-            return if (blocker()?.blocks(host) == true) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) else null
+            if (blocker()?.blocks(host) != true) return null
+            synchronized(blocked) { blocked += host }
+            return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream())
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

@@ -50,6 +50,9 @@ class MainActivity : Activity(), Browser.Listener {
     private var clicks = 0
     /** In der Seitenansicht: startet der Nutzer ein Video, geht es ins Vollbild. */
     private var pickUpPlaying = false
+    /** Über der Seite liegt eine Abfrage. Sobald der Nutzer sie erledigt hat, geht die Suche weiter. */
+    private var gate = false
+    private var awaitingGate = false
     private var stuckSince = 0L
     private var position = 0.0
     private var levels = emptyList<Int>()
@@ -124,6 +127,8 @@ class MainActivity : Activity(), Browser.Listener {
         setMode(Mode.LOADING)
         v<TextView>(R.id.loadingText).text = "Suche das Video auf $site"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        gate = false
+        awaitingGate = false
         resetSearch()
         browser.load(r.url, store.adBlock(site))
     }
@@ -179,10 +184,15 @@ class MainActivity : Activity(), Browser.Listener {
             if (candidate?.let { it.frame == winner.frame && it.id == winner.id } == true) return play(winner)
         }
         candidate = winner
+        if (winner == null && gate && browser.finished && elapsed > 4000) {
+            showPage("Die Seite fragt zuerst etwas, zum Beispiel Alter oder Cookies. Bestätige es mit dem Zeiger, danach sucht die App weiter.", pickUp = true)
+            awaitingGate = true
+            return
+        }
         if (winner == null && browser.finished && ((elapsed > 5000 && clicks == 0) || (elapsed > 10_000 && clicks == 1))) {
             clicks++
             browser.settle()
-            browser.clickPlay()
+            browser.clickPlay(buttons = clicks == 2)
         }
         // Langsame Fernseher und schwere Seiten: Die Frist läuft erst, wenn die Seite geladen ist.
         if (elapsed < 60_000 && (!browser.finished || System.currentTimeMillis() - finishedAt < 15_000)) return
@@ -190,7 +200,7 @@ class MainActivity : Activity(), Browser.Listener {
         when {
             last != null -> play(last)
             ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
-            else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger oder melde dich hier zuerst an.", pickUp = true)
+            else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
         }
     }
 
@@ -211,6 +221,7 @@ class MainActivity : Activity(), Browser.Listener {
         browser.settle()
         current = null
         pickUpPlaying = pickUp
+        awaitingGate = false
         setMode(Mode.PAGE)
         message?.let(::toast)
     }
@@ -376,6 +387,11 @@ class MainActivity : Activity(), Browser.Listener {
             store.setAdBlock(site, !on)
             open(PlayRequest(browser.webView?.url ?: request?.url ?: return@row))
         }
+        row(rows, "Technische Details", "hilft bei der Fehlersuche") {
+            browser.diagnose { text ->
+                if (!isFinishing) AlertDialog.Builder(this).setTitle("Technische Details").setMessage(text).setPositiveButton("Schließen", null).show()
+            }
+        }
         v<View>(R.id.bar).show(false)
         v<View>(R.id.list).show(true)
         rows.getChildAt(0).requestFocus()
@@ -429,15 +445,26 @@ class MainActivity : Activity(), Browser.Listener {
     // ---- Meldungen aus der Seite ----
 
     override fun onPageStarted() {
-        if (mode == Mode.PLAYING) setMode(Mode.LOADING)
+        gate = false
+        if (mode == Mode.PLAYING || awaitingGate) setMode(Mode.LOADING)
+        awaitingGate = false
         if (mode == Mode.LOADING) resetSearch()
     }
 
     override fun onPageFinished() { finishedAt = System.currentTimeMillis() }
 
+    override fun onGate(on: Boolean) {
+        gate = on
+        if (on || !awaitingGate || mode != Mode.PAGE) return
+        awaitingGate = false
+        finishedAt = System.currentTimeMillis()
+        setMode(Mode.LOADING)
+        resetSearch()
+    }
+
     override fun onVideos(videos: List<Video>) {
         if (mode != Mode.PAGE || !pickUpPlaying || v<View>(R.id.list).visibility == View.VISIBLE) return
-        videos.filter { it.playing && !it.muted && it.area > 0.1 }.maxByOrNull { it.area }?.let(::play)
+        videos.filter { it.playing && it.area > 0.1 && (!it.muted || it.duration >= 60) }.maxByOrNull { it.area }?.let(::play)
     }
 
     override fun onState(state: PlayState) {

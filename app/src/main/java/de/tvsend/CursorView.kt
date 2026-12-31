@@ -49,13 +49,17 @@ class CursorView(context: Context, attrs: AttributeSet?) : View(context, attrs) 
         e.recycle()
     }
 
-    fun click(page: View) {
+    fun click(page: View) = tap(page, px, py)
+
+    companion object {
+        fun tap(page: View, px: Float, py: Float) {
         val now = SystemClock.uptimeMillis()
         for ((action, time) in listOf(MotionEvent.ACTION_DOWN to now, MotionEvent.ACTION_UP to now + 60)) {
             val e = MotionEvent.obtain(now, time, action, px, py, 0)
             e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
             page.dispatchTouchEvent(e)
             e.recycle()
+        }
         }
     }
 }
