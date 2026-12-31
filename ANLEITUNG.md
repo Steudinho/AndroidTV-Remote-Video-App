@@ -1,0 +1,39 @@
+# An TV senden
+
+Spielt Videos von Webseiten, die du auf dem iPhone in Safari schaust, im Vollbild auf deinem Android-TV.
+
+## 1. App auf dem Fernseher installieren
+1. Installiere auf dem Fernseher aus dem Play Store die App **Downloader** (von AFTVnews).
+2. Gib dort die Adresse der APK-Datei vom neuesten GitHub-Release ein.
+3. Erlaube „Downloader“ die Installation, wenn der Fernseher danach fragt.
+
+## 2. iPhone einrichten (einmalig)
+1. Öffne die App auf dem Fernseher.
+2. Scanne den QR-Code mit der iPhone-Kamera. Beide Geräte müssen im selben WLAN sein.
+3. Folge den Schritten auf der Seite, die sich öffnet. Dort legst du den Kurzbefehl „An TV senden“ an.
+
+Gib dem Fernseher im Router möglichst eine feste IP-Adresse. Ändert sie sich, musst du den Kurzbefehl neu einrichten.
+
+## 3. Schauen
+1. Öffne die App auf dem Fernseher. Sie empfängt nur, solange sie geöffnet ist.
+2. Starte das Video kurz in Safari und verlasse das Vollbild.
+3. Tippe auf **Teilen** und dann auf **An TV senden**.
+
+## Fernbedienung
+| Taste | Beim Video | Auf der Webseite |
+|---|---|---|
+| OK | Pause / Weiter | Klicken (lange drücken: Videoliste) |
+| ◀ ▶ | 10 Sekunden spulen, gehalten schneller | Zeiger bewegen |
+| ▲ | Zeit anzeigen | Zeiger bewegen, am Rand scrollen |
+| ▼ | Videoliste | Zeiger bewegen, am Rand scrollen |
+| Zurück | Beenden | Beenden |
+
+Läuft das falsche Video, drücke **▼** und wähle ein anderes. Die App merkt sich den Player für diese Webseite. In der Liste kannst du auch den Werbeblocker für die Seite ausschalten.
+
+## Updates
+Die App sucht beim Start nach einer neuen Version. Gibt es eine, steht auf der Startseite ein Knopf zum Installieren.
+
+## Was nicht geht
+- Kopiergeschützte Dienste wie Netflix, Disney+ oder Prime Video.
+- Werbung entfernen, die fest ins Video eingebaut ist.
+- Auf Seiten mit Anmeldung musst du dich einmal am Fernseher anmelden.
