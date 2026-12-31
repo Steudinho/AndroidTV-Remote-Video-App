@@ -136,11 +136,11 @@
   }
 
   function pauseOthers() {
-    all('video,audio').forEach(function (v) { if (v !== selected && !v.paused) v.pause(); });
+    all('video').forEach(function (v) { if (v !== selected && !v.paused) v.pause(); });
   }
 
   function trySeek() {
-    if (!pending || !selected || selected.readyState < 1) return;
+    if (!pending || !selected || selected.readyState < 1 || !isFinite(selected.duration)) return;
     var d = selected.duration;
     // Läuft im selben Player erst Werbung, passt die Dauer noch nicht. Dann warten.
     var fits = pending.duration > 0 ? Math.abs(d - pending.duration) <= 5 : d > pending.position + 5;

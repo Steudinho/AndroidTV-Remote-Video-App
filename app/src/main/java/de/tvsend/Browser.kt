@@ -87,8 +87,8 @@ class Browser(
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = client
         web.webChromeClient = chrome
-        WebViewCompat.addWebMessageListener(web, "tvBridge", setOf("*")) { _, message, _, _, proxy ->
-            message.data?.let { onMessage(it, proxy) }
+        WebViewCompat.addWebMessageListener(web, "tvBridge", setOf("*")) { _, message, _, isMainFrame, proxy ->
+            message.data?.let { onMessage(it, proxy, isMainFrame) }
         }
         val script = activity.assets.open("inject.js").bufferedReader().readText()
         WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
@@ -141,9 +141,11 @@ class Browser(
 
     private fun send(frame: Frame?, cmd: String) { frame?.proxy?.postMessage("""{"cmd":"$cmd"}""") }
 
-    private fun onMessage(data: String, proxy: JavaScriptReplyProxy) {
+    private fun onMessage(data: String, proxy: JavaScriptReplyProxy, isMainFrame: Boolean) {
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         val id = m.optString("frame")
+        // Das Skript meldet sich oft schon vor onPageStarted. Deshalb beginnt hier die neue Seite.
+        if (isMainFrame && m.optString("type") == "hello") { frames.clear(); selectedFrame = null }
         val frame = frames.getOrPut(id) { Frame(proxy) }
         when (m.optString("type")) {
             "hello" -> if (selectedFrame != null) send(frame, "quiet")
@@ -194,8 +196,6 @@ class Browser(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             pageHost = hostOf(url)
-            frames.clear()
-            selectedFrame = null
             listener.onPageStarted()
         }
 

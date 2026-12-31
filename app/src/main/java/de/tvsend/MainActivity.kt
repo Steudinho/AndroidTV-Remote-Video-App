@@ -149,24 +149,23 @@ class MainActivity : Activity(), Browser.Listener {
         candidate = winner
         if (winner == null && ((elapsed > 5000 && clicks == 0) || (elapsed > 10_000 && clicks == 1))) {
             clicks++
+            browser.settle()
             browser.clickPlay()
         }
         if (elapsed < 18_000) return
         val last = Ranker.clearWinner(ranked, lastChance = true)
         when {
             last != null -> play(last)
-            ranked.isNotEmpty() -> { setMode(Mode.PAGE); showList() }
+            ranked.isNotEmpty() -> { pickUpPlaying = false; setMode(Mode.PAGE); showList() }
             else -> showPage("Kein Video gefunden. Starte es mit dem Zeiger, dann geht es ins Vollbild.", pickUp = true)
         }
     }
 
     private fun play(video: Video) {
-        // Die Position vom iPhone gilt nur für das Video, zu dem sie gehört, und nur einmal.
         val hint = request?.takeIf { it.position > 0 }
         current = video
         browser.settle()
         browser.select(video, hint)
-        request = request?.copy(position = 0.0)
         stuckSince = 0
         setMode(Mode.PLAYING)
         showBar()
@@ -266,6 +265,8 @@ class MainActivity : Activity(), Browser.Listener {
             val note = if (running) "läuft gerade" else if (i == 0) "empfohlen" else ""
             row(rows, "${i + 1}   ${describe(r.video)}", note) {
                 store.rememberPlayer(site, r.video.signature)
+                // Beim Wechsel gehört die Position vom iPhone nicht zum neuen Video.
+                if (current != null && !Ranker.matchesHint(r.video, request)) request = request?.copy(position = 0.0)
                 play(r.video)
             }
         }
@@ -324,6 +325,8 @@ class MainActivity : Activity(), Browser.Listener {
 
     override fun onState(state: PlayState) {
         if (mode != Mode.PLAYING) return
+        // Erst wenn die Position vom iPhone erreicht ist, ist sie verbraucht. Vorher kann der Player noch wechseln.
+        request?.let { if (it.position > 0 && state.position >= it.position) request = it.copy(position = 0.0) }
         val live = state.duration == Double.POSITIVE_INFINITY
         val status = when { state.ended -> "Zu Ende"; state.paused -> "Pause"; state.waiting -> "Lädt"; else -> "" }
         v<TextView>(R.id.time).text = listOf(
