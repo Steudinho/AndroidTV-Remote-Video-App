@@ -142,12 +142,27 @@ const tests = {
     const page = await b.newPage();
     await page.goto(base + '/iframe?a=1&b=2');
     await page.waitForFunction(() => document.querySelector('#side').readyState > 0);
-    const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{BASE}}', 'http://tv:8099').replace('{{KEY}}', 'k');
+    const js = fs.readFileSync(assets + '/phone.js', 'utf8').replace('{{TVS}}', '[["TV","http://tv:8099","k"]]');
     const out = await page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), js);
     const u = new URL(out), d = JSON.parse(u.searchParams.get('d'));
     assert.equal(u.searchParams.get('k'), 'k');
     assert.equal(d.u, base + '/iframe?a=1&b=2');
     assert.equal(Math.round(d.l), 12);
+    const two = js.replace('[["TV"', '[["Fire TV","http://fire:8099","f"],["TV"');
+    const both = await page.evaluate((s) => new Promise((r) => { window.completion = r; (0, eval)(s); }), two);
+    assert.deepEqual(Object.keys(both), ['Fire TV', 'TV']);
+    assert.equal(both.TV, out);
+    assert(both['Fire TV'].startsWith('http://fire:8099/play?k=f&d='));
+    // Einrichtungsseite reicht den ersten Fernseher an den zweiten weiter
+    const setup = fs.readFileSync(assets + '/setup.html', 'utf8').replace(/{{MODE}}/, 'one').replace(/{{TVS}}/, '[[&quot;TV&quot;,&quot;http://tv:8099&quot;,&quot;k&quot;]]');
+    pages['/setup'] = setup;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/setup');
+    await page.fill('#addr', '10,0,0,7'); await page.fill('#code', '123 456');
+    const [req] = await Promise.all([page.waitForRequest(/10\.0\.0\.7/), page.click('#more button')]);
+    const target = new URL(req.url());
+    assert.equal(target.host, '10.0.0.7:8099');
+    assert.deepEqual(JSON.parse(target.searchParams.get('add')), [['TV', 'http://tv:8099', 'k']]);
     await page.close();
   },
 };

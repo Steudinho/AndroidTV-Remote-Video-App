@@ -17,5 +17,9 @@
     if (isFinite(best.duration)) data.l = best.duration;
     best.pause();
   }
-  completion('{{BASE}}/play?k={{KEY}}&d=' + encodeURIComponent(JSON.stringify(data)));
+  var tvs = {{TVS}}, urls = {}, last;
+  tvs.forEach(function (t) {
+    urls[t[0]] = last = t[1] + '/play?k=' + t[2] + '&d=' + encodeURIComponent(JSON.stringify(data));
+  });
+  completion(tvs.length > 1 ? urls : last);
 })();

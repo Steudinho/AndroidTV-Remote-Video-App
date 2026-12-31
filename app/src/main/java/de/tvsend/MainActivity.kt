@@ -100,8 +100,12 @@ class MainActivity : Activity(), Browser.Listener {
         super.onDestroy()
     }
 
+    private fun deviceName(): String =
+        (if (Build.VERSION.SDK_INT >= 25) Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) else null)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Fernseher"
+
     private fun startServer() {
-        val s = RemoteServer(PORT, pairing, { assets.open(it).bufferedReader().readText() }) { r -> ui.post { open(r) } }
+        val s = RemoteServer(PORT, deviceName(), pairing, { assets.open(it).bufferedReader().readText() }) { r -> ui.post { open(r) } }
         server = runCatching { s.start(); s }.getOrNull()
         refresh()
     }

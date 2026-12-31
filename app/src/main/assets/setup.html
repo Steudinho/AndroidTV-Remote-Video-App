@@ -1,8 +1,14 @@
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kurzbefehl einrichten</title>
-<style>:root{color-scheme:light dark}body{font:17px/1.5 -apple-system,sans-serif;max-width:36rem;margin:0 auto;padding:1.5rem 1.2rem 4rem}li{margin:.7rem 0}button{font:inherit;font-weight:600;padding:.8rem 1rem;border-radius:12px;border:0;background:#e8a33d;color:#1a1206;width:100%}textarea{width:100%;box-sizing:border-box;height:6rem;font:12px ui-monospace,monospace;border-radius:8px;margin-top:.6rem}summary{margin-top:2rem;font-weight:600}</style>
+<style>:root{color-scheme:light dark}body{font:17px/1.5 -apple-system,sans-serif;max-width:36rem;margin:0 auto;padding:1.5rem 1.2rem 4rem}li{margin:.7rem 0}button{font:inherit;font-weight:600;padding:.8rem 1rem;border-radius:12px;border:0;background:#e8a33d;color:#1a1206;width:100%}textarea{width:100%;box-sizing:border-box;height:6rem;font:12px ui-monospace,monospace;border-radius:8px;margin-top:.6rem}summary{margin-top:2rem;font-weight:600}.many .one,.one .many{display:none}form{border:1px solid #8886;border-radius:12px;padding:1rem;margin-top:2rem}form h2{margin-top:0;font-size:1.2rem}input{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border-radius:8px;border:1px solid #8888;margin:.3rem 0 .8rem}</style><body class="{{MODE}}">
 <h1>Gekoppelt. Jetzt der Kurzbefehl.</h1>
-<p>Das machst du nur einmal.</p>
+<p>Das Skript ist für: <b>{{NAMES}}</b></p>
+<div class="many"><p><b>Hast du den Kurzbefehl schon?</b> Dann ändere nur drei Dinge:</p>
+<ol><li>Kopiere das Skript unten und ersetze damit das alte in der JavaScript-Aktion.</li>
+<li>Füge die Aktion <b>Aus Liste auswählen</b> hinzu und ziehe sie direkt unter die JavaScript-Aktion. Als Liste muss das <b>JavaScript-Ergebnis</b> eingetragen sein.</li>
+<li>Ersetze bei <b>Inhalte von URL abrufen</b> das JavaScript-Ergebnis durch <b>Ausgewähltes Objekt</b>.</li></ol>
+<p>Zum ersten Mal? Dann alle Schritte:</p></div>
+<p class="one">Das machst du nur einmal.</p>
 <ol>
 <li>Kopiere das Skript:<br><button data-copy="s">Skript kopieren</button><textarea id="s" readonly>{{SCRIPT}}</textarea></li>
 <li>Erlaube Skripte: <b>Einstellungen → Apps → Kurzbefehle → Erweitert → Ausführen von Skripten erlauben</b>. Auf älteren iPhones steht „Kurzbefehle“ direkt in den Einstellungen.</li>
@@ -10,12 +16,19 @@
 <li>Füge die Aktion <b>JavaScript auf Webseite ausführen</b> hinzu. Lösche das Beispiel und füge das kopierte Skript ein.</li>
 <li>Tippe auf <b>ⓘ</b> und schalte <b>Im Share-Sheet anzeigen</b> ein.</li>
 <li>Tippe in der JavaScript-Aktion auf das blasse Feld <b>Webseite</b> und wähle <b>Kurzbefehleingabe</b>. Bleibt es leer, meldet das iPhone später eine ungültige URL.</li>
-<li>Füge darunter die Aktion <b>Inhalte von URL abrufen</b> hinzu. Als URL muss das <b>JavaScript-Ergebnis</b> eingetragen sein.</li>
+<li class="many">Füge darunter die Aktion <b>Aus Liste auswählen</b> hinzu. Als Liste muss das <b>JavaScript-Ergebnis</b> eingetragen sein.</li>
+<li>Füge darunter die Aktion <b>Inhalte von URL abrufen</b> hinzu. Als URL muss <b class="one">JavaScript-Ergebnis</b><b class="many">Ausgewähltes Objekt</b> eingetragen sein.</li>
 <li>Füge <b>Mitteilung anzeigen</b> mit <b>Inhalte der URL</b> hinzu. So siehst du, ob es geklappt hat.</li>
 </ol>
 <p>Fertig. In Safari: Video kurz starten, <b>Teilen</b>, <b>An TV senden</b>. Beim ersten Mal fragt das iPhone nach Erlaubnissen, bitte alle erlauben.</p>
 <p>Starte den Kurzbefehl immer über <b>Teilen</b> in Safari. Mit ▶ in der App Kurzbefehle fehlt ihm die Webseite.</p>
+<form id="more" data-tvs="{{TVS}}"><h2>Weiteren Fernseher hinzufügen</h2>
+<p>Öffne dort in der App <b>Einstellungen → iPhone verbinden</b>. Übertrage Adresse und Code, danach bekommst du ein gemeinsames Skript.</p>
+<label>Adresse<input id="addr" placeholder="192.168.178.40:8099" inputmode="decimal" autocomplete="off" required></label>
+<label>Code<input id="code" placeholder="123 456" inputmode="numeric" autocomplete="off" required></label>
+<button>Hinzufügen</button></form>
 <details><summary>Variante für Google Chrome</summary>
 <p>Chrome erlaubt das Skript nicht. Lege dafür einen zweiten Kurzbefehl an, nur mit <b>Inhalte von URL abrufen</b>. Als URL fügst du diese Adresse ein und hängst direkt dahinter die Variable <b>Kurzbefehleingabe</b> an:</p>
 <button data-copy="c">Adresse kopieren</button><textarea id="c" readonly>{{CHROME}}</textarea></details>
-<script>document.querySelectorAll('button[data-copy]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.copy);t.focus();t.setSelectionRange(0,t.value.length);b.textContent=document.execCommand('copy')?'Kopiert':'Bitte Text markieren und kopieren'}})</script></html>
+<script>document.getElementById('more').onsubmit=function(e){e.preventDefault();var a=document.getElementById('addr').value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/,/g,'.');if(!/:\d+$/.test(a))a+=':8099';location.href='http://'+a+'/?code='+encodeURIComponent(document.getElementById('code').value)+'&add='+encodeURIComponent(this.dataset.tvs)};
+document.querySelectorAll('button[data-copy]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.copy);t.focus();t.setSelectionRange(0,t.value.length);b.textContent=document.execCommand('copy')?'Kopiert':'Bitte Text markieren und kopieren'}})</script></html>

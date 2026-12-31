@@ -14,6 +14,9 @@ Spielt Videos von Webseiten, die du auf dem iPhone in Safari schaust, im Vollbil
 
 Gib dem Fernseher im Router möglichst eine feste IP-Adresse. Ändert sie sich, musst du den Kurzbefehl neu einrichten.
 
+### Mehrere Fernseher mit einem Kurzbefehl
+Trage unten auf der Einrichtungsseite unter **Weiteren Fernseher hinzufügen** Adresse und Code des anderen Fernsehers ein. Du bekommst dann ein gemeinsames Skript, und das iPhone fragt beim Senden nach dem Ziel. Auf beiden Fernsehern muss die App ab Version 1.4.0 geöffnet sein.
+
 ## 3. Schauen
 1. Öffne die App auf dem Fernseher. Sie empfängt nur, solange sie geöffnet ist.
 2. Starte das Video kurz in Safari und verlasse das Vollbild.

@@ -17,7 +17,7 @@ import java.net.URLEncoder
 class ServerTest {
     private val pairing = Pairing("geheim")
     private var got: PlayRequest? = null
-    private val server = RemoteServer(0, pairing, { File("src/main/assets/$it").readText() }) { got = it }
+    private val server = RemoteServer(0, "Fire TV", pairing, { File("src/main/assets/$it").readText() }) { got = it }
 
     @Before fun start() = server.start()
     @After fun stop() = server.stop()
@@ -50,7 +50,17 @@ class ServerTest {
 
     @Test fun setupNeedsCode() {
         assertFalse(get("/").second.contains("geheim"))
-        assertTrue(get("/?code=${pairing.code}").second.contains("/play?k=geheim&amp;d="))
+        assertTrue(get("/?code=${pairing.code}").second.contains("\"geheim\"".replace("\"", "&quot;")))
+    }
+
+    @Test fun secondTvIsMergedIntoOneScript() {
+        val add = URLEncoder.encode("""[["Fire TV","http://10.0.0.5:8099","abc"],["Böse","javascript:x","k"],["<b>","http://10.0.0.6:8099","d'e"]]""", "UTF-8")
+        val page = get("/?code=${pairing.code}&add=$add").second
+        val own = "http://127.0.0.1:${server.listeningPort}"
+        assertTrue(page.replace("\\/", "/").contains("""var tvs = [["Fire TV","http://10.0.0.5:8099","abc"],["Fire TV (127.0.0.1)","$own","geheim"]]""".replace("\"", "&quot;")))
+        assertTrue(page.contains("class=\"many\""))
+        assertFalse(page.contains("javascript:x"))
+        assertTrue("Nach falschem Code bleibt der erste Fernseher erhalten", get("/?code=1&add=$add").second.contains("10.0.0.5"))
     }
 
     @Test fun codeChangesAfterFiveFailures() {
