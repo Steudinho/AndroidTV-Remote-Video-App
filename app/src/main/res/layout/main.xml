@@ -21,9 +21,6 @@
                 <Button android:id="@+id/openSettings" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginEnd="12dp" android:background="@drawable/row" android:paddingHorizontal="20dp"
                     android:stateListAnimator="@null" android:text="Einstellungen" android:textAllCaps="false" android:textColor="@color/row_text" android:textSize="18sp" />
-                <Button android:id="@+id/openOther" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginEnd="12dp" android:background="@drawable/row" android:paddingHorizontal="20dp"
-                    android:stateListAnimator="@null" android:text="AirPlay und Google Cast" android:textAllCaps="false" android:textColor="@color/row_text" android:textSize="18sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

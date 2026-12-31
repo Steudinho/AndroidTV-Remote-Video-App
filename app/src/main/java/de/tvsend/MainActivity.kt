@@ -69,7 +69,6 @@ class MainActivity : Activity(), Browser.Listener {
         browser = Browser(this, v(R.id.web), { blocker }, this)
         thread { blocker = AdBlocker.load(assets.open("blocklist.txt").bufferedReader()) }
         v<Button>(R.id.openSettings).setOnClickListener { showSettings(Section.PAIR) }
-        v<Button>(R.id.openOther).setOnClickListener { showSettings(Section.AIRPLAY) }
         showHome()
         checkForUpdate(silent = true)
     }
@@ -261,7 +260,7 @@ class MainActivity : Activity(), Browser.Listener {
     // ---- Einstellungen ----
 
     private enum class Section(val label: String) {
-        PAIR("iPhone verbinden"), AIRPLAY("AirPlay"), CAST("Google Cast"), UPDATE("Updates")
+        PAIR("iPhone verbinden"), UPDATE("Updates")
     }
 
     private var section = Section.PAIR
@@ -283,17 +282,6 @@ class MainActivity : Activity(), Browser.Listener {
                 "iPhone verbinden",
                 "Scanne den Code mit der iPhone-Kamera und folge der Anleitung auf dem iPhone. Das ist nur einmal nötig. Beide Geräte müssen im selben WLAN sein.", "",
             )
-            Section.AIRPLAY -> Triple(
-                "AirPlay über AirScreen",
-                "Gut, wenn eine Seite mit „An TV senden“ nicht klappt. Die App AirScreen zeigt auch den ganzen iPhone-Bildschirm.\n\n" +
-                    "Öffne AirScreen. Wische dann auf dem iPhone von oben rechts nach unten, tippe auf „Bildschirmsynchronisierung“ und wähle den Fernseher.",
-                if (airScreen() != null) "OK: AirScreen öffnen" else "OK: AirScreen im Play Store suchen",
-            )
-            Section.CAST -> Triple(
-                "Google Cast",
-                "Das ist in den meisten Fernsehern mit Android TV schon eingebaut, du musst nichts starten.\n\n" +
-                    "Tippe auf dem iPhone in Apps wie YouTube auf das Cast-Symbol und wähle den Fernseher. Webseiten in Safari unterstützen Google Cast nicht.", "",
-            )
             Section.UPDATE -> Triple(
                 "Updates",
                 "Installiert ist Version ${BuildConfig.VERSION_NAME}." + (update?.let { "\nVersion ${it.version} ist verfügbar." } ?: ""),
@@ -307,19 +295,7 @@ class MainActivity : Activity(), Browser.Listener {
     }
 
     private fun onSectionClicked(s: Section) {
-        when (s) {
-            Section.AIRPLAY -> openAirScreen()
-            Section.UPDATE -> onUpdateClicked()
-            else -> {}
-        }
-    }
-
-    private fun airScreen(): Intent? =
-        packageManager.getLeanbackLaunchIntentForPackage(AIRSCREEN) ?: packageManager.getLaunchIntentForPackage(AIRSCREEN)
-
-    private fun openAirScreen() {
-        val intent = airScreen() ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=AirScreen&c=apps"))
-        runCatching { startActivity(intent) }.onFailure { toast("Der Play Store lässt sich nicht öffnen. Suche dort nach „AirScreen“.") }
+        if (s == Section.UPDATE) onUpdateClicked()
     }
 
     /** Nach Netzwerkwechsel, neuem Code oder Update-Prüfung. */
@@ -632,7 +608,6 @@ class MainActivity : Activity(), Browser.Listener {
 
     companion object {
         const val PORT = 8099
-        private const val AIRSCREEN = "com.ionitech.airscreen"
 
         fun clock(seconds: Double): String {
             if (!seconds.isFinite() || seconds < 0) return "--:--"
