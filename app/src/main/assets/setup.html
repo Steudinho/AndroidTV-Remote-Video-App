@@ -23,12 +23,13 @@
 <p>Fertig. In Safari: Video kurz starten, <b>Teilen</b>, <b>An TV senden</b>. Beim ersten Mal fragt das iPhone nach Erlaubnissen, bitte alle erlauben.</p>
 <p>Starte den Kurzbefehl immer über <b>Teilen</b> in Safari. Mit ▶ in der App Kurzbefehle fehlt ihm die Webseite.</p>
 <form id="more" data-tvs="{{TVS}}"><h2>Weiteren Fernseher hinzufügen</h2>
-<p>Öffne dort in der App <b>Einstellungen → iPhone verbinden</b>. Übertrage Adresse und Code, danach bekommst du ein gemeinsames Skript.</p>
-<label>Adresse<input id="addr" placeholder="192.168.178.40:8099" inputmode="decimal" autocomplete="off" required></label>
+<p>Öffne dort in der App <b>Einstellungen → iPhone verbinden</b>. Übertrage Adresse und Code. Das Komma auf der Tastatur wird zum Punkt, den Teil ab dem Doppelpunkt (:8099) lässt du weg. Danach bekommst du ein gemeinsames Skript.</p>
+<label>Adresse<input id="addr" placeholder="192.168.178.40" inputmode="decimal" autocomplete="off" required></label>
 <label>Code<input id="code" placeholder="123 456" inputmode="numeric" autocomplete="off" required></label>
 <button>Hinzufügen</button></form>
 <details><summary>Variante für Google Chrome</summary>
 <p>Chrome erlaubt das Skript nicht. Lege dafür einen zweiten Kurzbefehl an, nur mit <b>Inhalte von URL abrufen</b>. Als URL fügst du diese Adresse ein und hängst direkt dahinter die Variable <b>Kurzbefehleingabe</b> an:</p>
 <button data-copy="c">Adresse kopieren</button><textarea id="c" readonly>{{CHROME}}</textarea></details>
-<script>document.getElementById('more').onsubmit=function(e){e.preventDefault();var a=document.getElementById('addr').value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/,/g,'.');if(!/:\d+$/.test(a))a+=':8099';location.href='http://'+a+'/?code='+encodeURIComponent(document.getElementById('code').value)+'&add='+encodeURIComponent(this.dataset.tvs)};
+<script>document.getElementById('addr').oninput=function(){if(this.value.indexOf(',')>=0)this.value=this.value.replace(/,/g,'.')};
+document.getElementById('more').onsubmit=function(e){e.preventDefault();var a=document.getElementById('addr').value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/,/g,'.');if(!/:\d+$/.test(a))a+=':8099';location.href='http://'+a+'/?code='+encodeURIComponent(document.getElementById('code').value)+'&add='+encodeURIComponent(this.dataset.tvs)};
 document.querySelectorAll('button[data-copy]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.copy);t.focus();t.setSelectionRange(0,t.value.length);b.textContent=document.execCommand('copy')?'Kopiert':'Bitte Text markieren und kopieren'}})</script></html>
