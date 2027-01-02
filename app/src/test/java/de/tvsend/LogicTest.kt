@@ -84,10 +84,10 @@ class LogicTest {
             for (t in 40..ms step 40) s.tick(t)
             return s.target
         }
-        assertTrue("fein am Anfang: ${hold(1400, 1800.0)}", hold(1400, 1800.0) in 18.0..30.0)
+        assertTrue("fein am Anfang: ${hold(1400, 1800.0)}", hold(1400, 1800.0) in 55.0..90.0)
         assertTrue(s.held)
-        assertTrue("langes Video zügig, aber nicht zu schnell: ${hold(12000, 7200.0)}", hold(12000, 7200.0) in 1200.0..1700.0)
-        assertTrue("wird schneller", hold(8000, 2400.0) - hold(7000, 2400.0) > 2 * (hold(3000, 2400.0) - hold(2000, 2400.0)))
+        assertTrue("langes Video zügig, aber nicht zu schnell: ${hold(12000, 7200.0)}", hold(12000, 7200.0) in 5500.0..6700.0)
+        assertTrue("wird schneller", hold(8000, 2400.0) - hold(7000, 2400.0) > 2 * (hold(1500, 2400.0) - hold(500, 2400.0)))
         assertEquals("bleibt vor dem Ende", 1799.0, hold(60000, 1800.0), 0.01)
         s.stop(); s.press(-1, 4.0, 1800.0, 0)
         assertEquals(0.0, s.target, 0.0)
